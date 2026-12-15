@@ -17,6 +17,14 @@ export async function POST(req: Request) {
   const a = analysis.plies[ply - 1];
   if (!a) return bad("No such move", 404);
 
+  // History should mean *other* games: remove this game's own mistakes from the counts.
+  let history = profile;
+  if (profile) {
+    const tags = { ...profile.mistakeTags };
+    for (const m of analysis.moments ?? []) for (const t of m.tags) tags[t] = Math.max(0, (tags[t] ?? 0) - 1);
+    history = { ...profile, mistakeTags: tags, reviewedGames: Math.max(0, profile.reviewedGames - 1) };
+  }
+
   const facts = moveFacts(game.plies[ply - 1], a, game.plies[ply], parseTimeControl(game.timeControl)?.base ?? null);
   const lines = facts.lines.map((l) => ({ label: l.label, san: l.sanLine, uci: l.uciLine, evalCp: l.evalCp, mate: l.mate, notes: l.notes }));
 
@@ -24,7 +32,7 @@ export async function POST(req: Request) {
     const cached = await loadExplanation(username, id, ply, "claude");
     if (cached) return Response.json({ explanation: cached, lines, aiError: null });
   }
-  const { explanation, aiError } = await explain(game, a, facts, profile, { useAI });
+  const { explanation, aiError } = await explain(game, a, facts, history, { useAI });
   if (explanation.source === "claude") await saveExplanation(username, id, explanation);
   return Response.json({ explanation, lines, aiError });
 }

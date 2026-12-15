@@ -196,7 +196,8 @@ export interface Explanation {
 // ---- Player profile ----
 
 export interface OpeningStat {
-  name: string;
+  name: string; // opening family, e.g. "Vienna Game"
+  variations: Record<string, number>; // full chess.com names -> games
   color: Color;
   games: number;
   wins: number;

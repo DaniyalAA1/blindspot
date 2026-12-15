@@ -49,7 +49,7 @@ Field guide:
 - theIdea: the plan or concept behind the best move that applies beyond this exact position.
 - lesson: one transferable habit or rule of thumb, phrased as advice.
 - personalNote: if the player's history shows this same pattern (see "pattern history"), connect the dots in one or two sentences; otherwise null. Never fabricate history.
-- demo: 2-4 steps that walk the player through the position on a board. Each step shows the first "plies" moves of the "played" or "best" line (1 = just the first move). Start with the played line to show the problem, then the best line to show the fix. Use arrows (green = good idea, red = threat/problem, blue = plan, yellow = key piece) and highlight key squares. Captions are 1-2 sentences.`;
+- demo: 2-5 steps that walk the player through the position on a board, like a teacher moving pieces on a demo board. Each step shows the first "plies" moves of the "played" or "best" line (0 = the position before the move, 1 = after the first move of that line, and so on up to the line's length). Arrows and highlights are drawn on the position AFTER those moves, so they must make sense there (e.g. to show the best move itself, use plies 0 with an arrow for that move). Start with the played line to show the problem, then the best line to show the fix, and end on the position that best shows the long-term idea. Arrow colors: green = good idea, red = threat/problem, blue = plan or target, yellow = key piece. Highlight key squares (weak squares, outposts, hanging pieces). Captions are 1-2 sentences.`;
 
 // --------------------------------------------------------------------------
 
@@ -133,7 +133,7 @@ function cleanDemo(demo: DemoStep[], f: MoveFacts): DemoStep[] {
     .filter((d) => len(d.line) > 0)
     .map((d) => ({
       ...d,
-      plies: Math.max(1, Math.min(len(d.line), Math.round(d.plies))),
+      plies: Math.max(0, Math.min(len(d.line), Math.round(d.plies))),
       highlight: d.highlight.filter((s) => SQUARE.test(s)),
       arrows: d.arrows.filter((ar) => SQUARE.test(ar.from) && SQUARE.test(ar.to) && ar.from !== ar.to),
     }));
@@ -266,23 +266,43 @@ export function explainWithRules(game: Game, a: PlyAnalysis, f: MoveFacts, profi
   const prior = profile?.mistakeTags[mainTag] ?? 0;
   if (profile && prior >= 2) personalNote = `This "${mainTag.replace(/-/g, " ")}" pattern has come up ${prior} times in your reviewed games.`;
 
+  const arrow = (u: string | undefined, color: DemoStep["arrows"][number]["color"]) =>
+    u ? [{ from: u.slice(0, 2), to: u.slice(2, 4), color }] : [];
+  const playedTail = played.notes.find((n) => n.startsWith("After this line"));
   const demo: DemoStep[] = [
     {
       line: "played",
-      plies: Math.min(2, played.sanLine.length),
-      caption: `You played ${f.played.san}. The engine's reply is ${played.sanLine[1] ?? "—"}.`,
+      plies: 1,
+      caption: `You played ${f.played.san}. Now look at ${played.sanLine[1] ?? "the reply"} (red): ${f.played.threatNotes[0] ?? "it is your opponent's best answer"}.`,
       highlight: f.played.leftHanging.map((h) => h.square),
-      arrows: played.uciLine.slice(1, 2).map((u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), color: "red" as const })),
+      arrows: arrow(played.uciLine[1], "red"),
     },
   ];
-  if (best)
+  if (played.sanLine.length > 2)
+    demo.push({
+      line: "played",
+      plies: played.sanLine.length,
+      caption: `How it plays out: ${played.sanLine.join(" ")}.${playedTail ? " " + playedTail.replace("After this line", "In the end") + "." : ""}`,
+      highlight: [],
+      arrows: [],
+    });
+  if (best) {
+    demo.push({
+      line: "best",
+      plies: 0,
+      caption: `Back to the position before your move. The engine wants ${best.firstMove} (green).`,
+      highlight: [],
+      arrows: arrow(best.uciLine[0], "green"),
+    });
+    const bestTail = best.notes.find((n) => n.startsWith("After this line"));
     demo.push({
       line: "best",
       plies: best.sanLine.length,
-      caption: `Instead, ${best.sanLine.join(" ")}.`,
+      caption: `The engine's continuation: ${best.sanLine.join(" ")}.${bestTail ? " " + bestTail.replace("After this line", "In the end") + "." : ""}`,
       highlight: [],
-      arrows: best.uciLine.slice(0, 1).map((u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), color: "green" as const })),
+      arrows: [],
     });
+  }
 
   return {
     ply: f.ply,

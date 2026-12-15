@@ -71,7 +71,7 @@ export default function PlayerClient({ username }: { username: string }) {
   };
 
   const openings = profile?.openings ?? [];
-  const shown = games.filter((g) => (!opening || g.opening === opening) && (!timeClass || g.timeClass === timeClass));
+  const shown = games.filter((g) => (!opening || g.opening === opening || g.opening.startsWith(opening + " ")) && (!timeClass || g.timeClass === timeClass));
   const tags = Object.entries(profile?.mistakeTags ?? {}).sort((a, b) => b[1] - a[1]);
   const maxTag = tags[0]?.[1] ?? 1;
 
@@ -98,6 +98,11 @@ export default function PlayerClient({ username }: { username: string }) {
               ))}
             </ul>
           </Card>
+          <Card title="How your games end">
+            <ul className="text-sm text-zinc-300 space-y-0.5">
+              {Object.entries(profile.howGamesEnd).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => <li key={k}>{k}: <b>{v}</b></li>)}
+            </ul>
+          </Card>
           <Card title="Time usage">
             <ul className="text-sm text-zinc-300 space-y-0.5">
               {Object.entries(profile.time.avgSecondsPerMove).map(([k, v]) => <li key={k}>{k}: {v}s per move</li>)}
@@ -105,7 +110,7 @@ export default function PlayerClient({ username }: { username: string }) {
               <li>Losses on time: <b>{profile.time.lossesOnTime}</b></li>
             </ul>
           </Card>
-          <Card title={`Mistake patterns (${profile.reviewedGames} reviewed games)`}>
+          <Card title={`Mistake patterns (${profile.reviewedGames} reviewed games)`} className="md:col-span-1">
             {tags.length === 0 && <p className="text-sm text-zinc-400">Review some games and Blindspot starts spotting your recurring patterns.</p>}
             <ul className="space-y-1">
               {tags.slice(0, 7).map(([t, c]) => (
@@ -127,7 +132,9 @@ export default function PlayerClient({ username }: { username: string }) {
               <tbody>
                 {openings.slice(0, 12).map((o) => (
                   <tr key={o.color + o.name} className="border-t border-zinc-800">
-                    <td className="py-1">{o.name}</td>
+                    <td className="py-1" title={Object.entries(o.variations).sort((a, b) => b[1] - a[1]).map(([v, c]) => `${v} (${c})`).join("\n")}>
+                      {o.name} <span className="text-zinc-500 text-xs">{Object.keys(o.variations).length} lines</span>
+                    </td>
                     <td>{o.color === "w" ? "White" : "Black"}</td>
                     <td>{o.games}</td>
                     <td>

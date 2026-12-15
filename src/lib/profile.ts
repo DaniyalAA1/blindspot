@@ -1,7 +1,7 @@
 // Everything Blindspot knows about a player, rebuilt from stored games + reviews.
 import { analyzeGame } from "./analyze";
 import { moveFacts } from "./facts";
-import { parseTimeControl } from "./pgn";
+import { openingFamily, parseTimeControl } from "./pgn";
 import { listAnalyzedIds, loadAnalysis, loadGames, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
 
@@ -27,13 +27,26 @@ export function tagMoments(game: Game, analysis: Omit<GameAnalysis, "moments">):
   });
 }
 
+const HOW: Record<string, string> = {
+  resigned: "resignation",
+  checkmated: "checkmate",
+  timeout: "time",
+  abandoned: "abandonment",
+  agreed: "agreement",
+  repetition: "repetition",
+  stalemate: "stalemate",
+  insufficient: "insufficient material",
+  timevsinsufficient: "timeout vs insufficient material",
+  "50move": "50-move rule",
+};
+
 function endReason(game: Game): string | null {
   if (!game.userColor) return null;
   const me = game.userColor === "w" ? game.white : game.black;
   const opp = game.userColor === "w" ? game.black : game.white;
-  if (me.result === "win") return `won by ${opp.result}`;
-  if (opp.result === "win") return `lost by ${me.result}`;
-  return `drew by ${me.result}`;
+  if (me.result === "win") return `Won by ${HOW[opp.result] ?? opp.result}`;
+  if (opp.result === "win") return `Lost by ${HOW[me.result] ?? me.result}`;
+  return `Drew by ${HOW[me.result] ?? me.result}`;
 }
 
 function phaseOfPly(ply: number): string {
@@ -60,9 +73,11 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     tc.games++;
     tc[r === "win" ? "wins" : r === "loss" ? "losses" : "draws"]++;
 
-    const key = `${g.userColor}|${g.opening}`;
-    const o = openings.get(key) ?? { name: g.opening, color: g.userColor!, games: 0, wins: 0, draws: 0, losses: 0 };
+    const family = openingFamily(g.opening);
+    const key = `${g.userColor}|${family}`;
+    const o = openings.get(key) ?? { name: family, variations: {}, color: g.userColor!, games: 0, wins: 0, draws: 0, losses: 0 };
     o.games++;
+    o.variations[g.opening] = (o.variations[g.opening] ?? 0) + 1;
     o[r === "win" ? "wins" : r === "loss" ? "losses" : "draws"]++;
     openings.set(key, o);
 

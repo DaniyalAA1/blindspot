@@ -110,7 +110,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   // ---- demo playback ----
   const playLine = (d: Omit<Demo, "plies">, target: number, animate = true) => {
     stopAnim();
-    if (!animate) return setDemo({ ...d, plies: target });
+    if (!animate || target === 0) return setDemo({ ...d, plies: target });
     let k = 0;
     setDemo({ ...d, plies: 0 });
     animRef.current = setInterval(() => {
@@ -124,9 +124,22 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     if (!expl) return;
     const s = expl.demo[i];
     if (!s) return;
-    playLine({ line: s.line, arrows: [], highlights: [], caption: s.caption, step: i }, s.plies);
-    // Show the step's arrows once the moves have played out.
-    setTimeout(() => setDemo((cur) => (cur && cur.step === i ? { ...cur, arrows: s.arrows, highlights: s.highlight } : cur)), s.plies * 700 + 150);
+    // Continue from where the previous step left off when it's the same line.
+    const from = demo && demo.line === s.line && demo.plies <= s.plies ? demo.plies : 0;
+    if (s.plies === 0 || from === s.plies) {
+      stopAnim();
+      return setDemo({ line: s.line, plies: s.plies, arrows: s.arrows, highlights: s.highlight, caption: s.caption, step: i });
+    }
+    stopAnim();
+    let k = from;
+    setDemo({ line: s.line, plies: k, arrows: [], highlights: [], caption: s.caption, step: i });
+    animRef.current = setInterval(() => {
+      k++;
+      const done = k >= s.plies;
+      // Arrows appear once the moves have played out, so they match the board.
+      setDemo((cur) => (cur && cur.step === i ? { ...cur, plies: k, ...(done ? { arrows: s.arrows, highlights: s.highlight } : {}) } : cur));
+      if (done) stopAnim();
+    }, 700);
   };
 
   useEffect(() => stopAnim, []);
@@ -189,7 +202,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
               lastMoveColor={view.demo ? "rgba(56, 189, 248, 0.45)" : undefined} />
             {view.demo && (
               <div className="absolute top-2 left-2 right-2 flex justify-between items-center bg-sky-950/90 text-sky-100 text-xs rounded px-2 py-1">
-                <span>Exploring: {LINE_TITLE[demo!.line]} · move {demo!.plies}/{lines.find((l) => l.label === demo!.line)?.san.length}</span>
+                <span>Exploring: {LINE_TITLE[demo!.line]} · {demo!.plies === 0 ? "start position" : `move ${demo!.plies}/${lines.find((l) => l.label === demo!.line)?.san.length}`}</span>
                 <button className="underline" onClick={() => { stopAnim(); setDemo(null); }}>back to game</button>
               </div>
             )}
@@ -281,7 +294,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                       {expl.demo.map((s, i) => (
                         <button key={i} onClick={() => runStep(i)}
                           className={`px-3 py-1 rounded text-sm ${demo?.step === i ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>
-                          {i + 1}. {s.line === "played" ? "Your move" : "Best move"}
+                          {i + 1}. {s.line === "played" ? (s.plies <= 1 ? "Your move" : "What happens") : s.plies === 0 ? "The better move" : "Why it works"}
                         </button>
                       ))}
                     </div>

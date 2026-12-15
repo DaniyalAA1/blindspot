@@ -23,13 +23,19 @@ export function parseTimeControl(tc: string): { base: number; inc: number } | nu
 /** "https://www.chess.com/openings/Vienna-Game-Max-Lange-Defense-3.Bc4" -> "Vienna Game Max Lange Defense" */
 export function openingFromEcoUrl(url: string | undefined): string {
   if (!url) return "Unknown opening";
-  const slug = decodeURIComponent(url.split("/").pop() ?? "");
-  const words: string[] = [];
-  for (const tok of slug.split("-")) {
-    if (/^\d/.test(tok) || tok === "") break;
-    words.push(tok);
-  }
-  return words.join(" ").replace(/\.\.\./g, "") || "Unknown opening";
+  const slug = decodeURIComponent(url.split("/").pop() ?? "")
+    .replace(/-?(\.\.\.)?\d+\..*$/, "") // drop the move sequence, e.g. "-3.Bc4" or "...5.O-O-d6"
+    .replace(/\./g, "");
+  return slug.split("-").filter(Boolean).join(" ") || "Unknown opening";
+}
+
+const FAMILY_END = new Set(["Opening", "Game", "Defense", "Gambit", "Attack", "System"]);
+
+/** "Vienna Game Vienna Gambit Main Line" -> "Vienna Game"; "Sicilian Defense Najdorf" -> "Sicilian Defense" */
+export function openingFamily(name: string): string {
+  const words = name.split(" ");
+  const end = words.findIndex((w) => FAMILY_END.has(w));
+  return end >= 0 ? words.slice(0, end + 1).join(" ") : words.slice(0, 2).join(" ");
 }
 
 /** Turn a PGN into plies with FENs and clock data. */
@@ -83,8 +89,11 @@ export function gameFromPgn(pgn: string, username?: string): Game {
   const white = { username: h.White ?? "White", rating: Number(h.WhiteElo) || 0, result: "" };
   const black = { username: h.Black ?? "Black", rating: Number(h.BlackElo) || 0, result: "" };
   const res = h.Result ?? "*";
-  white.result = res === "1-0" ? "win" : res === "0-1" ? "checkmated" : res === "1/2-1/2" ? "agreed" : "";
-  black.result = res === "0-1" ? "win" : res === "1-0" ? "checkmated" : res === "1/2-1/2" ? "agreed" : "";
+  const term = (h.Termination ?? "").toLowerCase();
+  const lossKind = term.includes("time") ? "timeout" : term.includes("resign") ? "resigned" : term.includes("abandon") ? "abandoned" : "checkmated";
+  const drawKind = term.includes("repetition") ? "repetition" : term.includes("stalemate") ? "stalemate" : term.includes("insufficient") ? "insufficient" : "agreed";
+  white.result = res === "1-0" ? "win" : res === "0-1" ? lossKind : res === "1/2-1/2" ? drawKind : "";
+  black.result = res === "0-1" ? "win" : res === "1-0" ? lossKind : res === "1/2-1/2" ? drawKind : "";
   const u = username?.toLowerCase();
   const userColor: Color | null =
     u && white.username.toLowerCase() === u ? "w" : u && black.username.toLowerCase() === u ? "b" : null;
