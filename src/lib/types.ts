@@ -83,6 +83,8 @@ export interface GameAnalysis {
   plies: PlyAnalysis[];
   accuracy: { w: number; b: number };
   keyMoments: number[]; // plies worth reviewing for the user, most costly first
+  // Pattern tags for the player's mistakes in this game (feeds the profile).
+  moments: { ply: number; san: string; classification: Classification; phase: string; winLoss: number; tags: string[] }[];
 }
 
 // ---- Position facts: things that are TRUE about a position, computed by code ----
@@ -185,6 +187,10 @@ export interface Explanation {
   personalNote: string | null; // tie-in to the player's history, if any
   demo: DemoStep[];
   tags: string[];
+  // Move names in the text that our code could not find in any engine line or the
+  // game itself. Shown to the user as a warning instead of silently trusted.
+  unverifiedMoves: string[];
+  model?: string;
 }
 
 // ---- Player profile ----

@@ -1,0 +1,322 @@
+// The coach. Claude goes LAST: it receives engine lines and code-verified facts and
+// turns them into a lesson. It never decides what the best move is.
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { NAME, summarizeSide } from "./facts";
+import type { DemoStep, Explanation, Game, MoveFacts, PlayerProfile, PlyAnalysis } from "./types";
+
+export const MODEL = "claude-opus-5-5";
+
+const DemoStepSchema = z.object({
+  line: z.enum(["played", "best"]),
+  plies: z.number().int(),
+  caption: z.string(),
+  highlight: z.array(z.string()),
+  arrows: z.array(
+    z.object({ from: z.string(), to: z.string(), color: z.enum(["green", "red", "blue", "yellow"]) }),
+  ),
+});
+
+const ExplanationSchema = z.object({
+  headline: z.string(),
+  whatWentWrong: z.string(),
+  whyBestIsBetter: z.string(),
+  theIdea: z.string(),
+  lesson: z.string(),
+  personalNote: z.string().nullable(),
+  demo: z.array(DemoStepSchema),
+});
+
+const SYSTEM = `You are Blindspot, a chess coach in the spirit of the best YouTube teachers: clear, warm, concrete, a little playful, never condescending. You explain *why*, in plain language a club player can absorb, and you always tie the idea to something they can see on the board.
+
+You are given:
+- Engine lines from Stockfish (the source of truth for what is good or bad).
+- Facts about the position computed by code (material, hanging pieces, pawn structure, king safety, center control, weak squares, bishops). These are verified.
+- The player's history, when available.
+
+Hard rules, because a wrong explanation is worse than none:
+1. Only mention moves that appear in the provided lines ("played", "best", "alternative") or in the game moves you are given. Never invent a variation.
+2. Only state positional facts that appear in the provided facts or follow directly from the given lines. If you are unsure, say less.
+3. Never contradict the engine. If the best move's advantage is long-term (structure, king safety, piece activity), say so plainly instead of inventing a tactic.
+4. Speak to the player as "you". Use square names (e.g. "the d5 square") so they can find things on the board.
+5. Be concise: each text field is 1-4 short sentences. No headings, no bullet lists, no markdown.
+
+Field guide:
+- headline: one punchy sentence naming the core issue (e.g. "Qxd5 grabs a pawn but leaves your bishop on f4 hanging").
+- whatWentWrong: what the played move allowed, concretely (the opponent's reply and what it wins or achieves).
+- whyBestIsBetter: what the best move does, and why it is better; mention long-term factors if that is where the advantage is.
+- theIdea: the plan or concept behind the best move that applies beyond this exact position.
+- lesson: one transferable habit or rule of thumb, phrased as advice.
+- personalNote: if the player's history shows this same pattern (see "pattern history"), connect the dots in one or two sentences; otherwise null. Never fabricate history.
+- demo: 2-4 steps that walk the player through the position on a board. Each step shows the first "plies" moves of the "played" or "best" line (1 = just the first move). Start with the played line to show the problem, then the best line to show the fix. Use arrows (green = good idea, red = threat/problem, blue = plan, yellow = key piece) and highlight key squares. Captions are 1-2 sentences.`;
+
+// --------------------------------------------------------------------------
+
+let claudeUnavailable: string | null = null;
+
+export function aiStatus(): { available: boolean; reason: string | null } {
+  return { available: claudeUnavailable === null, reason: claudeUnavailable };
+}
+
+function profileContext(profile: PlayerProfile | null, tags: string[]) {
+  if (!profile) return null;
+  const topTags = Object.entries(profile.mistakeTags)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+  return {
+    gamesOnRecord: profile.games,
+    reviewedGames: profile.reviewedGames,
+    patternHistory: Object.fromEntries(tags.map((t) => [t, profile.mistakeTags[t] ?? 0])),
+    mostCommonMistakePatterns: Object.fromEntries(topTags),
+    timeTroubleRate: profile.time.timeTroubleRate,
+    lossesOnTime: profile.time.lossesOnTime,
+    topOpenings: profile.openings.slice(0, 5).map((o) => `${o.name} as ${o.color === "w" ? "White" : "Black"}: ${o.games} games, ${o.wins}W/${o.draws}D/${o.losses}L`),
+  };
+}
+
+function buildPrompt(game: Game, a: PlyAnalysis, f: MoveFacts, profile: PlayerProfile | null): string {
+  const mover = f.mover === "w" ? "White" : "Black";
+  const recent = game.plies
+    .slice(Math.max(0, f.ply - 7), f.ply - 1)
+    .map((p) => `${p.moveNumber}${p.color === "w" ? "." : "..."} ${p.san}`)
+    .join(" ");
+  const payload = {
+    game: {
+      opening: game.opening,
+      timeControl: game.timeControl,
+      playerColor: mover,
+      recentMoves: recent,
+    },
+    moment: {
+      move: `${game.plies[f.ply - 1].moveNumber}${f.mover === "w" ? "." : "..."} ${f.played.san}`,
+      classification: a.classification,
+      winChanceLostPercentPoints: a.winLoss,
+      phase: f.phase,
+      timeSpentSeconds: f.timeSpent,
+      clockLeftSeconds: f.clockAfter,
+      engineBestMove: a.bestSan,
+      opponentBestReply: f.played.allowsThreat,
+      threatFacts: f.played.threatNotes,
+      piecesLeftHanging: f.played.leftHanging.map((h) => `${NAME[h.piece]} on ${h.square}`),
+      wasCapture: f.played.isCapture,
+      wasTrade: f.played.isTrade,
+    },
+    positionBeforeMove: {
+      fen: f.before.fen,
+      you: summarizeSide(f.before[f.mover]),
+      opponent: summarizeSide(f.before[f.mover === "w" ? "b" : "w"]),
+      openFiles: f.before.openFiles,
+    },
+    lines: f.lines.map((l) => ({
+      label: l.label,
+      moves: l.sanLine.join(" "),
+      length: l.sanLine.length,
+      evalForYou: l.mate !== null ? `mate in ${Math.abs(l.mate)} ${l.mate > 0 ? "for you" : "against you"}` : l.evalCp !== null ? `${(l.evalCp / 100).toFixed(2)} pawns` : null,
+      verifiedFacts: l.notes,
+    })),
+    detectedPatterns: f.tags,
+    player: profileContext(profile, f.tags),
+  };
+  return `Explain this moment from my game. Data (all verified by code or engine):\n\n${JSON.stringify(payload, null, 1)}`;
+}
+
+// --------------------------------------------------------------------------
+// Validation: anything the model says that we can check, we check.
+
+const SQUARE = /^[a-h][1-8]$/;
+const PIECE_MOVE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)[+#]?/g;
+
+function cleanDemo(demo: DemoStep[], f: MoveFacts): DemoStep[] {
+  const len = (line: DemoStep["line"]) => f.lines.find((l) => l.label === line)?.sanLine.length ?? 0;
+  return demo
+    .filter((d) => len(d.line) > 0)
+    .map((d) => ({
+      ...d,
+      plies: Math.max(1, Math.min(len(d.line), Math.round(d.plies))),
+      highlight: d.highlight.filter((s) => SQUARE.test(s)),
+      arrows: d.arrows.filter((ar) => SQUARE.test(ar.from) && SQUARE.test(ar.to) && ar.from !== ar.to),
+    }));
+}
+
+function unverifiedMoves(text: string, game: Game, f: MoveFacts): string[] {
+  const known = new Set<string>();
+  const add = (s: string) => known.add(s.replace(/[+#!?]/g, ""));
+  game.plies.forEach((p) => add(p.san));
+  f.lines.forEach((l) => l.sanLine.forEach(add));
+  const found = text.match(PIECE_MOVE) ?? [];
+  return [...new Set(found.map((m) => m.replace(/[+#]/g, "")).filter((m) => !known.has(m)))];
+}
+
+// --------------------------------------------------------------------------
+
+export async function explainWithClaude(
+  game: Game,
+  a: PlyAnalysis,
+  f: MoveFacts,
+  profile: PlayerProfile | null,
+): Promise<Explanation> {
+  const client = new Anthropic();
+  const response = await client.beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    thinking: { type: "adaptive" },
+    output_config: { effort: "medium", format: betaZodOutputFormat(ExplanationSchema) },
+    system: SYSTEM,
+    messages: [{ role: "user", content: buildPrompt(game, a, f, profile) }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("Claude declined to explain this position");
+  const out = response.parsed_output;
+  if (!out) throw new Error(`Could not parse Claude's explanation (stop_reason: ${response.stop_reason})`);
+  const text = [out.headline, out.whatWentWrong, out.whyBestIsBetter, out.theIdea, out.lesson, out.personalNote ?? "", ...out.demo.map((d) => d.caption)].join(" ");
+  return {
+    ply: f.ply,
+    source: "claude",
+    ...out,
+    demo: cleanDemo(out.demo, f),
+    tags: f.tags,
+    unverifiedMoves: unverifiedMoves(text, game, f),
+    model: response.model,
+  };
+}
+
+// --------------------------------------------------------------------------
+// Deterministic fallback: no AI, built only from facts. Always available.
+
+const IDEAS: Record<string, { idea: string; lesson: string }> = {
+  "hung-piece": {
+    idea: "Before every move, look at what your move leaves undefended, not just what it attacks.",
+    lesson: "Blunder check: after choosing a move, ask \"what can my opponent capture now?\" for every piece you own.",
+  },
+  "missed-tactic": {
+    idea: "The position contained a forcing sequence that won material. Forcing moves (checks, captures, threats) come first.",
+    lesson: "Each move, scan checks, captures, and threats for yourself before settling on a quiet move.",
+  },
+  "allowed-tactic": {
+    idea: "Your move gave the opponent a forcing reply that wins material.",
+    lesson: "Ask \"what is my opponent's most forcing reply?\" before you let go of the piece.",
+  },
+  "missed-mate": { idea: "There was a forced checkmate available.", lesson: "When the enemy king is exposed, calculate every check first." },
+  "allowed-mate": { idea: "This move allowed a forced mate.", lesson: "When your king is short of defenders, check every enemy check before moving." },
+  "premature-trade": {
+    idea: "Trading pieces changes the character of the position; it should help you, not just simplify.",
+    lesson: "Before trading, ask which side benefits from the resulting position, and whether a stronger move keeps the tension.",
+  },
+  "king-safety": {
+    idea: "The best move keeps your king safer (pawn cover, castling, fewer open files near the king).",
+    lesson: "Don't loosen the pawns in front of your king without a concrete reason.",
+  },
+  "pawn-structure": {
+    idea: "The difference is in the pawns: the best line leaves you with a healthier structure, which matters more and more as pieces come off.",
+    lesson: "Pawns can't move backward. Before a pawn move or capture, picture the structure you'll have in the endgame.",
+  },
+  "center-control": {
+    idea: "The best move fights for the central squares (d4, e4, d5, e5), which gives your pieces more room and the opponent's less.",
+    lesson: "When in doubt, improve your grip on the center.",
+  },
+  "passive-pieces": {
+    idea: "The best move keeps your pieces active, with far more useful moves available.",
+    lesson: "Prefer moves that increase the activity of your worst piece.",
+  },
+  development: { idea: "Getting pieces off the back rank matters more than early material or side quests.", lesson: "In the opening: develop, castle, connect rooks." },
+  "dark-square-weakness": {
+    idea: "Without your dark-squared bishop, holes on dark squares become permanent outposts for the opponent.",
+    lesson: "If you trade off a bishop, keep your pawns guarding the squares that bishop used to cover.",
+  },
+  "light-square-weakness": {
+    idea: "Without your light-squared bishop, holes on light squares become permanent outposts for the opponent.",
+    lesson: "If you trade off a bishop, keep your pawns guarding the squares that bishop used to cover.",
+  },
+  positional: {
+    idea: "The difference here is positional: the engine prefers a move that improves your position over the long run.",
+    lesson: "When there is no tactic, find your worst piece and improve it.",
+  },
+};
+
+export function explainWithRules(game: Game, a: PlyAnalysis, f: MoveFacts, profile: PlayerProfile | null): Explanation {
+  const played = f.lines.find((l) => l.label === "played")!;
+  const best = f.lines.find((l) => l.label === "best");
+  const mainTag = f.tags.find((t) => IDEAS[t]) ?? "positional";
+  const { idea, lesson } = IDEAS[mainTag];
+
+  const wrong: string[] = [];
+  if (f.played.threatNotes.length) wrong.push(`After ${f.played.san}, ${f.played.threatNotes.join("; ")}.`);
+  if (f.played.leftHanging.length)
+    wrong.push(`It leaves ${f.played.leftHanging.map((h) => `your ${NAME[h.piece]} on ${h.square}`).join(" and ")} under-defended.`);
+  const swing = played.notes.find((n) => n.startsWith("After this line"));
+  if (swing) wrong.push(swing.replace("After this line", "In the engine's continuation,") + ".");
+  if (!wrong.length) wrong.push(`${f.played.san} lets your opponent improve with ${f.played.allowsThreat ?? "their best reply"}.`);
+
+  const why: string[] = [];
+  if (best) {
+    why.push(`${best.firstMove} was the engine's choice (line: ${best.sanLine.join(" ")}).`);
+    // Keep only facts that favour the mover: their gains, or the opponent's problems.
+    const me = f.mover === "w" ? "White" : "Black";
+    const bad = /isolated|doubled|loses pawn cover|no longer has|loses the|loses .* material/;
+    const facts = best.notes
+      .filter((n) => !n.startsWith("Center control") && !/captures|gives check/.test(n))
+      .filter((n) => (n.startsWith(me) || n.startsWith("After this line " + me) ? !bad.test(n) : bad.test(n)))
+      .slice(0, 3);
+    if (facts.length) why.push(facts.join("; ") + ".");
+  }
+
+  let personalNote: string | null = null;
+  const prior = profile?.mistakeTags[mainTag] ?? 0;
+  if (profile && prior >= 2) personalNote = `This "${mainTag.replace(/-/g, " ")}" pattern has come up ${prior} times in your reviewed games.`;
+
+  const demo: DemoStep[] = [
+    {
+      line: "played",
+      plies: Math.min(2, played.sanLine.length),
+      caption: `You played ${f.played.san}. The engine's reply is ${played.sanLine[1] ?? "—"}.`,
+      highlight: f.played.leftHanging.map((h) => h.square),
+      arrows: played.uciLine.slice(1, 2).map((u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), color: "red" as const })),
+    },
+  ];
+  if (best)
+    demo.push({
+      line: "best",
+      plies: best.sanLine.length,
+      caption: `Instead, ${best.sanLine.join(" ")}.`,
+      highlight: [],
+      arrows: best.uciLine.slice(0, 1).map((u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), color: "green" as const })),
+    });
+
+  return {
+    ply: f.ply,
+    source: "rules",
+    headline: `${f.played.san} was ${a.classification === "inaccuracy" ? "an" : "a"} ${a.classification}. ${a.bestSan} was stronger.`,
+    whatWentWrong: wrong.join(" "),
+    whyBestIsBetter: why.join(" ") || "The engine prefers another move here.",
+    theIdea: idea,
+    lesson,
+    personalNote,
+    demo,
+    tags: f.tags,
+    unverifiedMoves: [],
+  };
+}
+
+export async function explain(
+  game: Game,
+  a: PlyAnalysis,
+  f: MoveFacts,
+  profile: PlayerProfile | null,
+  opts: { useAI: boolean },
+): Promise<{ explanation: Explanation; aiError: string | null }> {
+  if (opts.useAI && claudeUnavailable === null) {
+    try {
+      return { explanation: await explainWithClaude(game, a, f, profile), aiError: null };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // Missing or bad credentials won't fix themselves mid-session: stop retrying.
+      if (e instanceof Anthropic.AuthenticationError || /api key|apiKey|credentials|authentication/i.test(msg)) {
+        claudeUnavailable = "No Anthropic credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY in .env.local, then restart.";
+      }
+      return { explanation: explainWithRules(game, a, f, profile), aiError: claudeUnavailable ?? msg };
+    }
+  }
+  return { explanation: explainWithRules(game, a, f, profile), aiError: claudeUnavailable };
+}

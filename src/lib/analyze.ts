@@ -110,5 +110,6 @@ export async function analyzeGame(
     plies,
     accuracy: { w: acc("w"), b: acc("b") },
     keyMoments,
+    moments: [], // filled in by tagMoments() once facts are computed
   };
 }

@@ -215,7 +215,10 @@ export function positionFacts(fen: string): PositionFacts {
       bp = false;
     for (let r = 1; r <= 8; r++) {
       const p = chess.get(sq(f, r));
-      if (p?.type === "p") p.color === "w" ? (wp = true) : (bp = true);
+      if (p?.type === "p") {
+        if (p.color === "w") wp = true;
+        else bp = true;
+      }
     }
     if (!wp && !bp) openFiles.push(FILES[f]);
     else if (!wp) halfOpenFiles.w.push(FILES[f]);
