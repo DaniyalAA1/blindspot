@@ -2,6 +2,7 @@
 // a few thousand games. Swap for SQLite/Postgres when Blindspot goes multi-user.
 import fs from "node:fs/promises";
 import path from "node:path";
+import { openingFromEcoUrl, parseHeaders } from "./pgn";
 import type { Explanation, Game, GameAnalysis, PlayerProfile } from "./types";
 
 const ROOT = path.join(process.cwd(), "data");
@@ -31,7 +32,13 @@ async function writeJson(file: string, data: unknown): Promise<void> {
 }
 
 export async function loadGames(username: string): Promise<Game[]> {
-  return (await readJson<Game[]>(path.join(userDir(username), "games.json"))) ?? [];
+  const games = (await readJson<Game[]>(path.join(userDir(username), "games.json"))) ?? [];
+  // Re-derive opening names so stored games benefit from parser fixes without a re-import.
+  for (const g of games) {
+    const ecoUrl = g.source === "chesscom" ? parseHeaders(g.pgn).ECOUrl : undefined;
+    if (ecoUrl) g.opening = openingFromEcoUrl(ecoUrl);
+  }
+  return games;
 }
 
 export async function saveGames(username: string, games: Game[]): Promise<void> {

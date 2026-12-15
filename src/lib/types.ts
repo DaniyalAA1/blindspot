@@ -206,6 +206,7 @@ export interface OpeningStat {
 }
 
 export interface PlayerProfile {
+  version: number; // bump PROFILE_VERSION in profile.ts when this shape changes
   username: string;
   updatedAt: number;
   games: number;

@@ -132,8 +132,8 @@ export default function PlayerClient({ username }: { username: string }) {
               <tbody>
                 {openings.slice(0, 12).map((o) => (
                   <tr key={o.color + o.name} className="border-t border-zinc-800">
-                    <td className="py-1" title={Object.entries(o.variations).sort((a, b) => b[1] - a[1]).map(([v, c]) => `${v} (${c})`).join("\n")}>
-                      {o.name} <span className="text-zinc-500 text-xs">{Object.keys(o.variations).length} lines</span>
+                    <td className="py-1" title={Object.entries(o.variations ?? {}).sort((a, b) => b[1] - a[1]).map(([v, c]) => `${v} (${c})`).join("\n")}>
+                      {o.name} <span className="text-zinc-500 text-xs">{Object.keys(o.variations ?? {}).length} lines</span>
                     </td>
                     <td>{o.color === "w" ? "White" : "Black"}</td>
                     <td>{o.games}</td>

@@ -2,8 +2,16 @@
 import { analyzeGame } from "./analyze";
 import { moveFacts } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
-import { listAnalyzedIds, loadAnalysis, loadGames, saveAnalysis, saveProfile } from "./store";
+import { listAnalyzedIds, loadAnalysis, loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
+
+export const PROFILE_VERSION = 2;
+
+/** Load the stored profile, rebuilding it if it was saved by an older version of the app. */
+export async function getProfile(username: string): Promise<PlayerProfile> {
+  const p = await loadProfile(username);
+  return p && p.version === PROFILE_VERSION ? p : rebuildProfile(username);
+}
 
 /** Analyze a game and attach the pattern tags for the player's mistakes. */
 export async function analyzeAndTag(
@@ -112,6 +120,7 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
   }
 
   const profile: PlayerProfile = {
+    version: PROFILE_VERSION,
     username,
     updatedAt: Date.now(),
     games: games.length,

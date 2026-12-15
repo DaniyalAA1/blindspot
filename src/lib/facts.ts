@@ -404,9 +404,12 @@ export function moveFacts(ply: Ply, a: PlyAnalysis, next: Ply | undefined, base:
         if (pe.bishops[color] === 0 && holes(pe) - holes(be) >= 1) tags.push(`${color}-square-weakness`);
       }
     }
-    if (ply.timeSpent !== null && ply.timeSpent < 3 && a.classification !== "inaccuracy") tags.push("rushed");
+    // Time tags are relative to the time control: 3s is slow in bullet and fast in rapid.
+    const lowClock = ply.clockAfter !== null && !!base && ply.clockAfter < base * 0.1;
+    const fastMove = Math.max(1, (base ?? 300) * 0.01);
+    if (lowClock) tags.push("time-trouble");
+    else if (ply.timeSpent !== null && ply.timeSpent < fastMove && a.classification !== "inaccuracy") tags.push("rushed");
     if (ply.timeSpent !== null && base && ply.timeSpent > base * 0.08) tags.push("overthinking");
-    if (ply.clockAfter !== null && base && ply.clockAfter < base * 0.1) tags.push("time-trouble");
     if (!tags.some((t) => !["rushed", "overthinking", "time-trouble"].includes(t))) tags.push("positional");
   }
 

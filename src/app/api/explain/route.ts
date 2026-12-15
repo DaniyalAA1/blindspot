@@ -2,7 +2,8 @@ import { explain, aiStatus } from "@/lib/explain";
 import { moveFacts } from "@/lib/facts";
 import { bad, cleanUsername } from "@/lib/http";
 import { parseTimeControl } from "@/lib/pgn";
-import { loadAnalysis, loadExplanation, loadGame, loadProfile, saveExplanation } from "@/lib/store";
+import { getProfile } from "@/lib/profile";
+import { loadAnalysis, loadExplanation, loadGame, saveExplanation } from "@/lib/store";
 
 // Explain one move: engine lines + verified facts -> coach explanation (Claude or rules).
 export async function POST(req: Request) {
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
   const ply = Number(body.ply);
   const useAI = body.ai !== false;
   if (!username || !id || !Number.isInteger(ply)) return bad("Missing username, id or ply");
-  const [game, analysis, profile] = await Promise.all([loadGame(username, id), loadAnalysis(username, id), loadProfile(username)]);
+  const [game, analysis, profile] = await Promise.all([loadGame(username, id), loadAnalysis(username, id), getProfile(username)]);
   if (!game || !analysis) return bad("Analyze the game first", 409);
   const a = analysis.plies[ply - 1];
   if (!a) return bad("No such move", 404);

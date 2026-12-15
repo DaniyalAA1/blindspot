@@ -87,7 +87,7 @@ export const TAG_LABEL: Record<string, string> = {
   development: "Development",
   "dark-square-weakness": "Dark-square weakness",
   "light-square-weakness": "Light-square weakness",
-  rushed: "Rushed (<3s)",
+  rushed: "Moved too fast",
   overthinking: "Overthinking",
   "time-trouble": "Time trouble",
   positional: "Positional",
