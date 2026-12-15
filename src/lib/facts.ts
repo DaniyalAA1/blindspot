@@ -264,7 +264,7 @@ function playOut(fen: string, uci: string[], minPlies: number, maxPlies: number)
   return { chess, san, used, events };
 }
 
-function structureNotes(before: SideFacts, after: SideFacts, who: string): string[] {
+function structureNotes(before: SideFacts, after: SideFacts, who: string, ctx: { castledInLine: boolean; endgame: boolean }): string[] {
   const notes: string[] = [];
   const grew = (a: string[], b: string[]) => b.filter((x) => !a.includes(x));
   const iso = grew(before.pawns.isolated, after.pawns.isolated);
@@ -272,8 +272,10 @@ function structureNotes(before: SideFacts, after: SideFacts, who: string): strin
   if (after.pawns.doubled.length > before.pawns.doubled.length) notes.push(`${who} ends up with doubled pawns`);
   const passed = grew(before.pawns.passed, after.pawns.passed);
   if (passed.length) notes.push(`${who} gets a passed pawn (${passed.join(", ")})`);
-  if (after.kingShield < before.kingShield) notes.push(`${who}'s king loses pawn cover (shield ${before.kingShield}→${after.kingShield})`);
-  if (!before.castled && after.castled) notes.push(`${who} castles to safety`);
+  // King shelter matters in the middlegame; in endgames the king should be active.
+  if (!ctx.endgame && after.kingShield < before.kingShield)
+    notes.push(`${who}'s king loses pawn cover (shield ${before.kingShield}→${after.kingShield})`);
+  if (ctx.castledInLine) notes.push(`${who} castles`);
   if (before.bishops.light + before.bishops.dark === 2 && after.bishops.light + after.bishops.dark < 2)
     notes.push(`${who} no longer has the bishop pair`);
   if (before.bishops.dark > 0 && after.bishops.dark === 0) notes.push(`${who} loses the dark-squared bishop`);
@@ -298,8 +300,10 @@ export function lineOutcome(
   const notes: string[] = [...events];
   const mp = materialPhrase(materialSwing);
   if (mp) notes.push(`After this line ${sideName(me)} ${mp}`);
-  notes.push(...structureNotes(rootFacts[me], endFacts[me], sideName(me)));
-  notes.push(...structureNotes(rootFacts[them], endFacts[them], sideName(them)));
+  const endgame = rootFacts.phase === "endgame";
+  const castled = (c: Color) => san.some((m, i) => m.startsWith("O-O") && (i % 2 === 0 ? rootFacts.turn : other(rootFacts.turn)) === c);
+  notes.push(...structureNotes(rootFacts[me], endFacts[me], sideName(me), { castledInLine: castled(me), endgame }));
+  notes.push(...structureNotes(rootFacts[them], endFacts[them], sideName(them), { castledInLine: castled(them), endgame }));
   const dc = endFacts[me].centerControl - endFacts[them].centerControl;
   notes.push(`Center control at the end: ${sideName(me)} ${endFacts[me].centerControl} vs ${sideName(them)} ${endFacts[them].centerControl}${dc >= 3 ? ` (${sideName(me)} dominates the center)` : dc <= -3 ? ` (${sideName(them)} dominates the center)` : ""}`);
   if (chess.isCheckmate()) notes.push(`The line ends in checkmate`);
@@ -393,7 +397,7 @@ export function moveFacts(ply: Ply, a: PlyAnalysis, next: Ply | undefined, base:
       const me = mover;
       const pe = played.endFacts[me];
       const be = best.endFacts[me];
-      if (be.kingShield - pe.kingShield >= 1 || (be.castled && !pe.castled)) tags.push("king-safety");
+      if (before.phase !== "endgame" && (be.kingShield - pe.kingShield >= 1 || (be.castled && !pe.castled))) tags.push("king-safety");
       const structScore = (s: SideFacts) => s.pawns.isolated.length + s.pawns.doubled.length + s.pawns.backward.length - s.pawns.passed.length;
       if (structScore(pe) - structScore(be) >= 1) tags.push("pawn-structure");
       if (be.centerControl - pe.centerControl >= 2) tags.push("center-control");

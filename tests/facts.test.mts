@@ -68,3 +68,19 @@ test("PGN clocks become time spent per move", () => {
   assert.equal(plies[1].timeSpent, 7); // 180 + 2 - 175
   assert.equal(plies[2].timeSpent, 13); // 181 + 2 - 170
 });
+
+import { lineOutcome } from "../src/lib/facts";
+
+test("a king walking to g1 in an endgame is not 'castling'", () => {
+  const fen = "8/5k2/8/8/8/8/5PPP/5K2 w - - 0 40";
+  const root = positionFacts(fen);
+  const out = lineOutcome("played", fen, "w", ["f1g1", "f7e6", "g1f1"].slice(0, 2), undefined, root);
+  assert.ok(!out.notes.some((n) => /castle/i.test(n)), out.notes.join("; "));
+});
+
+test("real castling is reported", () => {
+  const fen = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1";
+  const out = lineOutcome("best", fen, "w", ["e1g1", "e8c8"], undefined, positionFacts(fen));
+  assert.ok(out.notes.includes("White castles"));
+  assert.ok(out.notes.includes("Black castles"));
+});
