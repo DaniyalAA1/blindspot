@@ -143,7 +143,7 @@ function buildPrompt(game: Game, a: PlyAnalysis, f: MoveFacts, profile: PlayerPr
 // Validation: anything the model says that we can check, we check.
 
 const SQUARE = /^[a-h][1-8]$/;
-const PIECE_MOVE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)[+#]?/g;
+export const PIECE_MOVE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)[+#]?/g;
 
 function cleanDemo(demo: DemoStep[], f: MoveFacts): DemoStep[] {
   const len = (line: DemoStep["line"]) => f.lines.find((l) => l.label === line)?.sanLine.length ?? 0;
@@ -451,4 +451,76 @@ export async function explain(
     for (const [p, why] of disabled) if (!errors.some((e) => e.startsWith(p))) errors.push(`${p}: ${why}`);
   }
   return { explanation: explainWithRules(game, a, f, profile), aiError: errors.length ? errors.join(" · ") : null };
+}
+
+// --------------------------------------------------------------------------
+// Generic structured answer from the first available coach (used by the opening lab).
+// Same provider order and fallbacks as explain(); the caller validates the content.
+
+export async function askCoachJson<T>(
+  system: string,
+  input: string,
+  schema: z.ZodType<T>,
+): Promise<{ data: T; source: AIProvider; model: string }> {
+  const errors: string[] = [];
+  for (const provider of aiStatus().providers) {
+    try {
+      if (provider === "gemini") {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        let last: unknown;
+        for (const model of GEMINI_MODELS) {
+          try {
+            const it = await ai.interactions.create(
+              { model, system_instruction: system, input, response_format: { type: "text", mime_type: "application/json", schema: z.toJSONSchema(schema) }, store: false },
+              { maxRetries: 0, timeout: 40_000 },
+            );
+            const parsed = schema.safeParse(JSON.parse(it.output_text ?? ""));
+            if (!parsed.success) throw new Error(`Gemini's answer did not match the schema: ${parsed.error.message}`);
+            return { data: parsed.data, source: "gemini", model };
+          } catch (e) {
+            last = e;
+            const msg = e instanceof Error ? e.message : String(e);
+            if (!/\b(503|429)\b|high demand|overloaded|unavailable|resource.?exhausted|quota|timed? ?out|timeout|abort/i.test(msg)) throw e;
+          }
+        }
+        throw last;
+      }
+      if (provider === "ollama") {
+        const res = await fetch(`${OLLAMA_HOST}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: OLLAMA_MODEL,
+            messages: [{ role: "system", content: system }, { role: "user", content: input }],
+            format: z.toJSONSchema(schema), stream: false, think: false, options: { temperature: 0.3, num_ctx: 8192 },
+          }),
+          signal: AbortSignal.timeout(180_000),
+        }).catch((e) => {
+          const msg = e instanceof Error ? e.message : String(e);
+          throw new Error(/fetch failed|ECONNREFUSED/i.test(msg) ? "local model is not running (start it with `ollama serve`)" : msg);
+        });
+        if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        const body = (await res.json()) as { message?: { content?: string } };
+        const parsed = schema.safeParse(JSON.parse(body.message?.content ?? ""));
+        if (!parsed.success) throw new Error(`local model's answer did not match the schema: ${parsed.error.message}`);
+        return { data: parsed.data, source: "ollama", model: OLLAMA_MODEL };
+      }
+      const client = new Anthropic();
+      const response = await client.beta.messages.parse({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        thinking: { type: "adaptive" },
+        output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+        system,
+        messages: [{ role: "user", content: input }],
+      });
+      if (!response.parsed_output) throw new Error(`Could not parse Claude's answer (stop_reason: ${response.stop_reason})`);
+      return { data: response.parsed_output as T, source: "claude", model: response.model };
+    } catch (e) {
+      errors.push(`${provider}: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+    }
+  }
+  throw new Error(errors.length ? errors.join(" · ") : "No AI coach is configured");
 }

@@ -93,9 +93,12 @@ export default function PlayerClient({ username }: { username: string }) {
             {profile ? ` · ${profile.reviewedGames} reviewed` : ""}
           </p>
         </div>
-        {username !== "sample_player" && (
-          <button onClick={refresh} className="ml-auto btn-primary px-4 py-2 text-sm">↻ Sync from chess.com</button>
-        )}
+        <div className="ml-auto flex gap-2">
+          <Link href={`/openings/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">♘ Opening lab</Link>
+          {username !== "sample_player" && (
+            <button onClick={refresh} className="btn-primary px-4 py-2 text-sm">↻ Sync from chess.com</button>
+          )}
+        </div>
       </header>
       {status && <p className="text-sm text-zinc-400">{status}</p>}
 
@@ -167,7 +170,10 @@ export default function PlayerClient({ username }: { username: string }) {
                         <span className="text-zinc-400 tabular-nums">{Math.round(((o.wins + o.draws / 2) / o.games) * 100)}%</span>
                       </div>
                     </td>
-                    <td className="text-right"><button className="text-xs text-violet-300 hover:text-violet-200" onClick={() => setOpening(o.name)}>show games →</button></td>
+                    <td className="text-right whitespace-nowrap">
+                      <Link href={`/openings/${username}?color=${o.color}&opening=${encodeURIComponent(o.name)}`} className="text-xs text-violet-300 hover:text-violet-200 mr-3">study →</Link>
+                      <button className="text-xs text-zinc-400 hover:text-zinc-200" onClick={() => setOpening(o.name)}>games</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

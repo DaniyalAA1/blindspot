@@ -18,7 +18,7 @@ export const SCAN_DEPTH = 14;
 type Evaluator = (fen: string, depth: number, multipv: number) => Promise<PositionEval>;
 
 /** Engine evaluations, cached on disk per player. A deeper or wider cached search also answers. */
-async function cachedEvaluator(username: string): Promise<{ evaluate: Evaluator; flush: () => Promise<void> }> {
+export async function cachedEvaluator(username: string): Promise<{ evaluate: Evaluator; flush: () => Promise<void> }> {
   const cache = await loadPositionCache(username);
   let dirty = 0;
   const evaluate: Evaluator = async (fen, depth, multipv) => {
@@ -166,5 +166,36 @@ export async function scanOpening(
     ideas,
     nodes: reports,
     tree: pruneRepertoire(rep),
+  };
+}
+
+/** Judge one move the player tries in the drill: Stockfish's verdict plus its preferred reply. */
+export async function judgeMove(username: string, fen: string, uci: string) {
+  const chess = new Chess(fen);
+  const mover = chess.turn() as Color;
+  let san: string;
+  try {
+    san = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
+  } catch {
+    return null;
+  }
+  const { evaluate, flush } = await cachedEvaluator(username);
+  const before = await evaluate(fen, SCAN_DEPTH, 3);
+  const top = before.lines[0];
+  const wBefore = forPlayer(evalWhiteWin(before), mover);
+  const inLines = before.lines.find((l) => l.uci[0] === uci);
+  const after = await evaluate(chess.fen(), SCAN_DEPTH, 1);
+  const wAfter = inLines ? forPlayer(winPercent(inLines.cp, inLines.mate), mover) : forPlayer(evalWhiteWin(after), mover);
+  await flush();
+  const winLoss = round1(Math.max(0, wBefore - wAfter));
+  const isBest = top?.uci[0] === uci;
+  return {
+    san, uci, isBest, winLoss,
+    classification: classify(winLoss, isBest, 2),
+    bestSan: top?.san[0] ?? null,
+    bestUci: top?.uci[0] ?? null,
+    bestLine: top?.san.slice(0, 6) ?? [],
+    alternatives: before.lines.slice(1).filter((l) => wBefore - forPlayer(winPercent(l.cp, l.mate), mover) < 3).map((l) => l.san[0]),
+    reply: after.lines[0] ? { san: after.lines[0].san[0] ?? null, uci: after.lines[0].uci[0] ?? null } : null,
   };
 }

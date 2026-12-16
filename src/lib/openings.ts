@@ -321,7 +321,11 @@ export function findTrouble(rep: Repertoire, reports: Record<string, NodeReport>
       });
     }
   }
-  return [...byKey.values()].sort((a, b) => b.weight - a.weight).map(({ weight: _w, ...t }) => t);
+  return [...byKey.values()].sort((a, b) => b.weight - a.weight).map((t) => {
+    const { weight, ...rest } = t;
+    void weight;
+    return rest;
+  });
 }
 
 /** Follow the most common continuation (up to 10 plies) to the first usual move of the player that slips. */
@@ -338,4 +342,11 @@ export function nextSlip(rep: Repertoire, reports: Record<string, NodeReport>, p
     key = top.child;
   }
   return null;
+}
+
+/** Stable id for a leak drill, used as its spaced-repetition key. */
+export function leakId(color: Color, key: string, uci: string): string {
+  let h = 5381;
+  for (const ch of `${key}|${uci}`) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return `op-${color}-${h.toString(36)}`;
 }
