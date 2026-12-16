@@ -129,7 +129,7 @@ export default function PlayerClient({ username }: { username: string }) {
               {Object.entries(profile.howGamesEnd).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => <li key={k}>{k}: <b>{v}</b></li>)}
             </ul>
           </Card>
-          <Card title="Time usage">
+          <Card title="Time usage" id="time">
             <ul className="text-sm text-zinc-300 space-y-0.5">
               {Object.entries(profile.time.avgSecondsPerMove).map(([k, v]) => <li key={k}>{k}: {v}s per move</li>)}
               <li>Fell below 10% of your clock in <b>{Math.round(profile.time.timeTroubleRate * 100)}%</b> of games</li>
@@ -217,9 +217,9 @@ export default function PlayerClient({ username }: { username: string }) {
   );
 }
 
-function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+function Card({ title, children, className = "", id }: { title: string; children: React.ReactNode; className?: string; id?: string }) {
   return (
-    <div className={`panel p-5 ${className}`}>
+    <div id={id} className={`panel p-5 scroll-mt-20 ${className}`}>
       <h3 className="text-xs uppercase tracking-[0.14em] text-zinc-400 mb-3">{title}</h3>
       {children}
     </div>

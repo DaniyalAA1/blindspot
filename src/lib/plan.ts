@@ -73,8 +73,8 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       title: "Stop losing on time",
       detail: `${profile.time.lossesOnTime} of your ${losses} losses (${Math.round((profile.time.lossesOnTime / losses) * 100)}%) were on time, and you drop below 10% of your clock in ${Math.round(profile.time.timeTroubleRate * 100)}% of games.${pace ? ` You average ${pace}.` : ""}`,
       points: profile.time.lossesOnTime * 0.3,
-      href: `/player/${u}`,
-      cta: "See time use",
+      href: `/player/${u}#time`,
+      cta: "See your time use",
     });
   }
 

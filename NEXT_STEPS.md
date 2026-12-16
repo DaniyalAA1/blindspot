@@ -37,13 +37,33 @@
 - **Home**: quick links to imported players, AI coach status (which free coach is ready).
 - **Speed**: parsed games are cached in memory (a 100 MB `games.json` used to be parsed on every request).
 
+### Milestone 3: opening lab and improvement plan
+- **UI theme**: ink-violet palette, frosted panels, Fraunces headings, sticky header, board colour themes (saved,
+  applied before first paint), home hero, sticky board column on the review page.
+- **Opening lab** (`/openings/<user>`, `src/lib/openings.ts`, `openingScan.ts`, tested): for each player's most-played
+  openings (per colour), a repertoire tree from their own games (transpositions merged). Stockfish (depth 14, cached in
+  `data/<user>/positions.json`) judges every move they play at least twice in positions they reach often.
+  - **Where you go wrong**: habits ranked by games x win% lost; "playable" (small engine preference, results fine) is
+    kept separate so we never tell someone to drop their opening.
+  - **Replies that give you trouble**: opponent moves after which they score 8+ points below their average, with their
+    usual answer judged, or the later slip if the answer is fine.
+  - **Ideas**: the typical position of their main line with code facts (pawn breaks: new `pawnBreaks` in facts.ts,
+    files, center, castling) and Stockfish's continuation. "Explain my opening" asks the free coach for plans; warnings
+    are written by code, and AI sentences naming unknown moves or breaks, or advising against Stockfish, are dropped.
+  - **Explorer**: click through your own tree (count, score bar, engine verdict per move, Stockfish's move if you've
+    never played it).
+  - **Drills**: play the whole opening from memory against your real opponents' reply frequencies, or drill a single
+    leak (spaced repetition via `puzzles.json`, key `op-...`).
+- **Your highest-ROI fixes** (player page, `src/lib/plan.ts`): ranked by points at stake: opening leaks, weakest
+  frequent opening, losses on time (with pace per phase), top mistake pattern, big unscanned openings.
+
 ## Suggested next steps (in order)
 
-1. **Opening trainer (your Vienna request).**
-   - Repertoire tree from your games: positions after 1.e4 e5 2.Nc3, frequency and score per branch.
-   - Where you leave theory or lose the thread: first eval drop per line (your Max Lange losses stand out).
-   - "Learn the ideas" lessons per branch (f4 break, Bc4 vs f4 setups, typical f7 sacrifices), grounded in engine
-     lines, with board demos; then drill mode (play your side from memory).
+1. **Opening lab, round 2.**
+   - Show the review page's "this was a leak in your repertoire" when a game hits one.
+   - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
+   - Clock data per opening: where you burn time in the opening.
+   - Scan all favourites in the background after an import.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
    Run it in a worker so the UI stays fast.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
