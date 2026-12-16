@@ -7,6 +7,8 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    // Local engines (Lc0 source and Maia weights) are third-party and git-ignored.
+    "engines/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",

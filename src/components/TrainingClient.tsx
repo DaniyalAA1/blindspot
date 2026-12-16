@@ -11,6 +11,7 @@ interface Session {
   weights: Record<TrainSource, number>;
   available: Record<TrainSource, number>;
   progress: Progress;
+  level: { model: number; rating: number; blindspots: number; total: number } | null;
 }
 const SOURCES: TrainSource[] = ["opening", "blindspot", "clock", "quiet"];
 const SETUP: Record<TrainSource, { text: string; href: (u: string) => string }> = {
@@ -79,10 +80,18 @@ export default function TrainingClient({ username }: { username: string }) {
             </div>
           )}
 
+          {session.level && (
+            <p className="text-sm text-zinc-400 -mt-2">
+              Ranked <b className="text-zinc-200">learnable-first</b> with Maia, a model of how players around <b className="text-zinc-200">{session.level.model}</b> play
+              (your recent rating: {session.level.rating}). <b className="text-rose-200">{session.level.blindspots}</b> of your {session.level.total} positions are moves most of your peers find: those are your blindspots, and they come first.
+            </p>
+          )}
+
           {session.items.length > 0 ? (
             <TrainRunner
               key={round}
               username={username}
+              model={session.level?.model}
               items={session.items}
               onFinished={() => { load(true); setPlanVersion((v) => v + 1); }}
               onRestart={() => { setRound((r) => r + 1); load(false); }}

@@ -230,3 +230,6 @@ next-env.d.ts
 *.tsbuildinfo
 .env*.local
 /data/
+
+# Local engines built for Blindspot (Lc0 + Maia weights)
+/engines/

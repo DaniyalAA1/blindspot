@@ -86,6 +86,13 @@
   scanned openings whose game count changed. One job per player; progress saved in `data/<user>/refresh.json`;
   a banner under the header shows progress on every player page, a summary when done ("Reviewed 5 new games:
   32 new mistakes to train"), and Resume after a server restart. Pages reload their data when it ends.
+- **Maia + learnable-first ranking** (`src/lib/maia.ts`, tested parsing; `scripts/setup-maia.sh`): Lc0 v0.32.1
+  built locally (CPU/Accelerate) with Maia 1 weights 1100-1900 in `engines/` (git-ignored; optional, features
+  switch off without it). Maia only predicts what humans at a rating play; Stockfish still decides what is good.
+  `profile.currentRating` (median of the last 100 games, PROFILE_VERSION 3) picks the model. Every training
+  position gets `learnable` = share of peers who play a good move (cached in `data/<user>/maia.json`); new
+  positions are ordered by cost x (0.15 + 0.85 x learnable). Trainer notes after answering: "🎯 A blindspot: 62%
+  of players around 1400 find this" or "Hard for your level".
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 

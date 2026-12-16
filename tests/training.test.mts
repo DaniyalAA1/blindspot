@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 let n = 0;
 function item(source: TrainSource, cost: number, puzzle: TrainItem["puzzle"] = null): TrainItem {
   const id = `${source}-${n++}`;
-  return { id, puzzleKey: id, source, fen: "", color: "w", title: "", context: "", cost, timeLimit: null, gameHref: null, puzzle };
+  return { id, puzzleKey: id, source, fen: "", color: "w", title: "", context: "", cost, timeLimit: null, gameHref: null, puzzle, goodUcis: [], learnable: null };
 }
 const rec = (streak: number, due: number) => ({ attempts: 1, solved: streak ? 1 : 0, streak, lastSeen: 0, due });
 
@@ -56,4 +56,15 @@ test("progress: streak, weekly solve rate and speed against the time limit", () 
   assert.ok(wk.n >= 2);
   assert.equal(p.weeks.reduce((a, w) => a + w.byFast, 0), 1, "only the 4s solve beat the 10s line");
   assert.equal(p.bySource.opening.n, 2);
+});
+
+test("learnable-first: a miss most of your peers find beats an equally costly one few find", () => {
+  const easy = { ...item("blindspot", 30), learnable: 0.6 };
+  const hard = { ...item("blindspot", 30), learnable: 0.08 };
+  const bigHard = { ...item("blindspot", 40), learnable: 0.05 };
+  const unknown = { ...item("blindspot", 30), learnable: null };
+  const order = dueOrder([hard, bigHard, unknown, easy], NOW).map((x) => x.id);
+  assert.equal(order[0], easy.id, "learnable first");
+  assert.equal(order[1], unknown.id, "unknown counts as average");
+  assert.equal(order[order.length - 1], hard.id);
 });

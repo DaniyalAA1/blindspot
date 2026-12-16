@@ -197,10 +197,11 @@ export default function ClockLab({ username }: { username: string }) {
 /** Rounds of 10 from one training source (due ones first): Spot it fast, or Pick a plan. */
 function Round({ username, source, title, blurb }: { username: string; source: "clock" | "quiet"; title: string; blurb: string }) {
   const [items, setItems] = useState<TrainItem[] | null>(null);
+  const [model, setModel] = useState<number | undefined>(undefined);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let alive = true;
-    fetch(`/api/train?username=${encodeURIComponent(username)}&only=${source}&size=10`).then((r) => r.json()).then((d) => { if (alive) setItems(d.items ?? []); });
+    fetch(`/api/train?username=${encodeURIComponent(username)}&only=${source}&size=10`).then((r) => r.json()).then((d) => { if (alive) { setItems(d.items ?? []); setModel(d.level?.model); } });
     return () => { alive = false; };
   }, [username, round, source]);
   if (!items) return null;
@@ -211,7 +212,7 @@ function Round({ username, source, title, blurb }: { username: string; source: "
         <p className="text-sm text-zinc-400">{blurb}</p>
       </div>
       {items.length
-        ? <TrainRunner key={round} username={username} items={items} onRestart={() => setRound((r) => r + 1)} restartLabel="Next round of 10" />
+        ? <TrainRunner key={round} username={username} items={items} model={model} onRestart={() => setRound((r) => r + 1)} restartLabel="Next round of 10" />
         : <p className="panel p-4 text-sm text-zinc-400">All caught up: every position is scheduled for later. Rescan with more games to add new ones.</p>}
     </section>
   );

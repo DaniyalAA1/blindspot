@@ -15,13 +15,26 @@ export const SOURCE_STYLE: Record<TrainSource, { label: string; cls: string; dot
   quiet: { label: "Pick a plan", cls: "bg-sky-500/15 text-sky-200 border-sky-400/30", dot: "bg-sky-400" },
 };
 
+/** Maia's verdict on a position, shown once it is answered: is this a blindspot, or just hard for your level? */
+function LevelNote({ item, model }: { item: TrainItem; model?: number }) {
+  if (item.learnable === null || item.learnable === undefined || !model) return null;
+  const pct = item.learnable < 0.01 ? "under 1" : String(Math.round(item.learnable * 100));
+  const [tone, text] = item.learnable >= 0.5
+    ? ["text-rose-200 bg-rose-500/10 border-rose-400/30", `🎯 A blindspot: ${pct}% of players around ${model} find this move. Most of your peers get it, so it's a gap worth closing.`]
+    : item.learnable >= 0.2
+      ? ["text-zinc-200 bg-white/[0.04] border-white/10", `${pct}% of players around ${model} find this move.`]
+      : ["text-amber-200 bg-amber-500/10 border-amber-400/30", `Hard for your level: only ${pct}% of players around ${model} find this. Good to know, less urgent than your blindspots.`];
+  return <p className={`text-sm rounded-lg border px-3 py-2 ${tone}`} title="Maia: a network trained on human games, predicting what players at a rating play">{text}</p>;
+}
+
 export interface TrainResult { item: TrainItem; solved: boolean; secs: number; fast: boolean }
 
 interface Verdict { san: string; uci: string; isBest: boolean; winLoss: number; bestSan: string | null; bestUci: string | null; bestLine: string[]; solved: boolean }
 
 /** Plays a list of training positions one by one and shows a summary at the end. */
-export default function TrainRunner({ username, items, onFinished, onRestart, restartLabel = "Another round" }: {
+export default function TrainRunner({ username, items, onFinished, onRestart, restartLabel = "Another round", model }: {
   username: string;
+  model?: number; // Maia model rating used for the "% of players at your level" notes
   items: TrainItem[];
   onFinished?: (results: TrainResult[]) => void;
   onRestart?: () => void;
@@ -55,14 +68,14 @@ export default function TrainRunner({ username, items, onFinished, onRestart, re
       {done
         ? <Summary results={results} onRestart={onRestart} restartLabel={restartLabel} />
         : items[index].choices?.length
-          ? <ChoicePuzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} />
-          : <Puzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} />}
+          ? <ChoicePuzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} model={model} />
+          : <Puzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} model={model} />}
     </div>
   );
 }
 
-function Puzzle({ username, item, index, total, onResult, onNext }: {
-  username: string; item: TrainItem; index: number; total: number; onResult: (r: TrainResult) => void; onNext: () => void;
+function Puzzle({ username, item, index, total, onResult, onNext, model }: {
+  username: string; item: TrainItem; index: number; total: number; onResult: (r: TrainResult) => void; onNext: () => void; model?: number;
 }) {
   const timed = item.timeLimit !== null;
   const limit = item.timeLimit ?? 0;
@@ -191,6 +204,7 @@ function Puzzle({ username, item, index, total, onResult, onNext }: {
             </div>
           )}
 
+          {finished && <LevelNote item={item} model={model} />}
           {finished && verdict && (
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-3 text-sm">
               {verdict.bestLine.length > 0 && <p className="text-zinc-300">Stockfish: <b className="font-mono">{verdict.bestLine.slice(0, 5).join(" ")}</b></p>}
@@ -238,8 +252,8 @@ function Chip({ san, best }: { san: string; best: boolean }) {
 }
 
 /** "Pick a plan": a quiet position from the player's long thinks, with candidate moves and the idea behind each. */
-function ChoicePuzzle({ username, item, index, total, onResult, onNext }: {
-  username: string; item: TrainItem; index: number; total: number; onResult: (r: TrainResult) => void; onNext: () => void;
+function ChoicePuzzle({ username, item, index, total, onResult, onNext, model }: {
+  username: string; item: TrainItem; index: number; total: number; onResult: (r: TrainResult) => void; onNext: () => void; model?: number;
 }) {
   const choices = item.choices!;
   const limit = item.timeLimit ?? 15;
@@ -337,6 +351,7 @@ function ChoicePuzzle({ username, item, index, total, onResult, onNext }: {
             })}
           </div>
 
+          {picked && <LevelNote item={item} model={model} />}
           {picked && (
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-3 text-sm">
               <p className={ok(picked.choice) ? "text-emerald-100" : "text-red-100"}>

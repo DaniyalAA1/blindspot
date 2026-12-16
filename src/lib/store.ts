@@ -210,3 +210,11 @@ export async function loadRefreshStatus<T>(username: string): Promise<T | null> 
 export async function saveRefreshStatus(username: string, status: unknown): Promise<void> {
   await writeJson(path.join(userDir(username), "refresh.json"), status);
 }
+
+// ---- Maia: cached human-move predictions, keyed by model rating + position ----
+export async function loadMaiaCache(username: string): Promise<Record<string, Record<string, number>>> {
+  return (await readJson<Record<string, Record<string, number>>>(path.join(userDir(username), "maia.json"))) ?? {};
+}
+export async function saveMaiaCache(username: string, cache: Record<string, Record<string, number>>): Promise<void> {
+  await writeJson(path.join(userDir(username), "maia.json"), cache);
+}

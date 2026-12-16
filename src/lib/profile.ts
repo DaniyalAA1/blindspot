@@ -5,7 +5,7 @@ import { openingFamily, parseTimeControl } from "./pgn";
 import { listAnalyzedIds, loadAnalysis, loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
 
-export const PROFILE_VERSION = 2;
+export const PROFILE_VERSION = 3;
 
 /** Load the stored profile, rebuilding it if it was saved by an older version of the app. */
 export async function getProfile(username: string): Promise<PlayerProfile> {
@@ -119,11 +119,17 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     }
   }
 
+  // The player's level now: median rating over their 100 most recent games (any time class).
+  const recentRatings = [...games].sort((a, b) => b.endTime - a.endTime).slice(0, 100)
+    .map((g) => (g.userColor === "w" ? g.white : g.black).rating).filter((r) => r > 0).sort((a, b) => a - b);
+  const currentRating = recentRatings.length ? recentRatings[Math.floor(recentRatings.length / 2)] : 0;
+
   const profile: PlayerProfile = {
     version: PROFILE_VERSION,
     username,
     updatedAt: Date.now(),
     games: games.length,
+    currentRating,
     byTimeClass,
     openings: [...openings.values()].sort((a, b) => b.games - a.games),
     results,

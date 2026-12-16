@@ -14,6 +14,7 @@ export interface MomentPuzzle {
   tags: string[];
   fen: string;
   bestSan: string | null;
+  bestUci: string | null;
   opening: string;
   endTime: number;
   opponent: string;
@@ -45,6 +46,7 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
         tags: m.tags,
         fen: ply.fenBefore,
         bestSan: a.bestSan,
+        bestUci: a.bestUci ?? null,
         opening: game.opening,
         endTime: game.endTime,
         opponent: (ply.color === "w" ? game.black : game.white).username,

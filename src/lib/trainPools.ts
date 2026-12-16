@@ -4,7 +4,9 @@ import { CLOCK_REPORT_VERSION, type ClockReport, type JudgedThink } from "./cloc
 import { loadMoments } from "./moments";
 import { moveIdea } from "./facts";
 import { leakId, type OpeningReport } from "./openings";
-import { listOpeningReports, loadClockReport, loadPuzzles, loadTrainingLog } from "./store";
+import { maiaAvailable, maiaPolicy, maiaRating } from "./maia";
+import { getProfile } from "./profile";
+import { listOpeningReports, loadClockReport, loadMaiaCache, loadPuzzles, loadTrainingLog, saveMaiaCache } from "./store";
 import { buildSession, SOURCES, trainingProgress, type LogEntry, type TrainChoice, type TrainItem, type TrainSource } from "./training";
 
 const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
@@ -20,6 +22,9 @@ export function quietChoices(m: JudgedThink): TrainChoice[] {
     .map((l) => ({ ...l, idea: moveIdea(m.fen, l.uci)?.text ?? "" }))
     .sort((a, b) => hash(a.uci) - hash(b.uci));
 }
+
+/** The best move plus any of Stockfish's top lines within 5% of it. */
+const goodMoves = (m: JudgedThink) => [...new Set([m.bestUci, ...(m.lines ?? []).filter((l) => l.winLoss < 5).map((l) => l.uci)])];
 
 export const clockPuzzleId = (m: Pick<JudgedThink, "gameId" | "ply">) => `tm-${m.gameId}-${m.ply}`.toLowerCase().replace(/[^a-z0-9-]/g, "");
 
@@ -46,6 +51,8 @@ export async function trainingPools(username: string) {
       timeLimit: null,
       gameHref: `/review/${u}/${m.gameId}?ply=${m.ply}`,
       puzzle: m.puzzle,
+      goodUcis: m.bestUci ? [m.bestUci] : [],
+      learnable: null,
     }));
 
   const opening: TrainItem[] = [];
@@ -65,6 +72,8 @@ export async function trainingPools(username: string) {
         timeLimit: null,
         gameHref: `/openings/${u}?color=${r.color}&opening=${encodeURIComponent(r.family)}`,
         puzzle: puzzles[`${id}:0`] ?? null,
+        goodUcis: [l.bestUci],
+        learnable: null,
       });
     }
   }
@@ -84,6 +93,8 @@ export async function trainingPools(username: string) {
       timeLimit: fresh!.thresholds[m.timeControl]?.long ?? 10,
       gameHref: `/review/${u}/${m.gameId}?ply=${m.ply}`,
       puzzle: puzzles[`${id}:0`] ?? null,
+      goodUcis: goodMoves(m),
+      learnable: null,
     };
   });
 
@@ -103,6 +114,8 @@ export async function trainingPools(username: string) {
       puzzle: puzzles[`${id}:0`] ?? null,
       choices: quietChoices(m),
       playedUci: m.uci,
+      goodUcis: goodMoves(m),
+      learnable: null,
     };
   });
 
@@ -115,8 +128,38 @@ export function sourceWeights(pools: Record<TrainSource, TrainItem[]>): Record<T
   return { blindspot: sum(pools.blindspot), opening: sum(pools.opening), clock: sum(pools.clock), quiet: sum(pools.quiet) };
 }
 
+/**
+ * Maia at the player's level: for every position, the share of players like them who would play one of
+ * the good moves. Cached per model and position; skipped (learnable = null) if Maia isn't installed.
+ */
+export async function attachLearnability(username: string, rating: number, pools: Record<TrainSource, TrainItem[]>) {
+  if (!rating || !maiaAvailable(rating)) return null;
+  const model = maiaRating(rating);
+  const cache = await loadMaiaCache(username);
+  let added = 0;
+  for (const s of SOURCES) {
+    for (const item of pools[s]) {
+      if (!item.goodUcis.length) continue;
+      const key = `${model}|${item.fen}`;
+      if (!cache[key]) {
+        try {
+          cache[key] = await maiaPolicy(item.fen, model);
+          added++;
+        } catch {
+          continue;
+        }
+      }
+      item.learnable = Math.min(1, item.goodUcis.reduce((a, u) => a + (cache[key][u] ?? 0), 0));
+    }
+  }
+  if (added) await saveMaiaCache(username, cache);
+  return model;
+}
+
 export async function todaysTraining(username: string, size = 12, only: TrainSource | null = null) {
   const pools = await trainingPools(username);
+  const profile = await getProfile(username);
+  const model = await attachLearnability(username, profile.currentRating, pools);
   const weights = sourceWeights(pools);
   if (only) for (const s of SOURCES) if (s !== only) weights[s] = 0;
   const items = buildSession(pools, weights, size);
@@ -127,5 +170,12 @@ export async function todaysTraining(username: string, size = 12, only: TrainSou
     weights,
     available: { blindspot: pools.blindspot.length, opening: pools.opening.length, clock: pools.clock.length, quiet: pools.quiet.length },
     progress: trainingProgress(log, limits),
+    // Maia's level for this player, and how many ready positions most of their peers would solve.
+    level: model ? {
+      model,
+      rating: profile.currentRating,
+      blindspots: SOURCES.flatMap((s) => pools[s]).filter((i) => (i.learnable ?? 0) >= 0.5).length,
+      total: SOURCES.flatMap((s) => pools[s]).filter((i) => i.learnable !== null).length,
+    } : null,
   };
 }

@@ -24,13 +24,26 @@ export interface TrainItem {
   gameHref: string | null;
   puzzle: PuzzleState | null;
   choices?: TrainChoice[]; // "pick a plan" positions are multiple choice instead of a move on the board
+  goodUcis: string[]; // moves Stockfish rates as good here (the best, plus any within 5%)
+  // Maia: share of players at the player's level who would play one of the good moves (0..1), or null if unknown.
+  learnable: number | null;
   playedUci?: string; // what the player chose in the game
 }
 
-/** Positions ready to train: misses that are due first, then new ones (costliest first), then due reviews. */
-export function dueOrder<T extends { cost: number; puzzle: PuzzleState | null }>(items: T[], now = Date.now()): T[] {
+/**
+ * Learnable-first: what a new position is worth training now. Cost (win chance given up) times how
+ * often players at your level find the move (Maia). A move most of your peers find but you missed is a
+ * real blindspot; one even far stronger players rarely find still counts, at 15% weight.
+ */
+export function learnablePriority(cost: number, learnable: number | null | undefined): number {
+  if (learnable === null || learnable === undefined) return cost * 0.5; // unknown: treat as average
+  return cost * (0.15 + 0.85 * Math.min(1, Math.max(0, learnable)));
+}
+
+/** Positions ready to train: misses that are due first, then new ones (learnable-first), then due reviews. */
+export function dueOrder<T extends { cost: number; puzzle: PuzzleState | null; learnable?: number | null }>(items: T[], now = Date.now()): T[] {
   const missed = items.filter((m) => m.puzzle && m.puzzle.streak === 0 && m.puzzle.due <= now).sort((a, b) => a.puzzle!.due - b.puzzle!.due);
-  const fresh = items.filter((m) => !m.puzzle).sort((a, b) => b.cost - a.cost);
+  const fresh = items.filter((m) => !m.puzzle).sort((a, b) => learnablePriority(b.cost, b.learnable) - learnablePriority(a.cost, a.learnable));
   const review = items.filter((m) => m.puzzle && m.puzzle.streak > 0 && m.puzzle.due <= now).sort((a, b) => a.puzzle!.due - b.puzzle!.due);
   return [...missed, ...fresh, ...review];
 }

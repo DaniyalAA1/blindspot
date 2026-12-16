@@ -210,6 +210,7 @@ export interface PlayerProfile {
   username: string;
   updatedAt: number;
   games: number;
+  currentRating: number; // median rating over the 100 most recent games (0 if unknown)
   byTimeClass: Record<string, { games: number; wins: number; draws: number; losses: number; avgRating: number }>;
   openings: OpeningStat[];
   results: { win: number; draw: number; loss: number };
