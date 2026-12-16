@@ -30,6 +30,7 @@ export default function PlayerClient({ username }: { username: string }) {
   const [batch, setBatch] = useState<{ done: number; total: number } | null>(null);
 
   const [version, setVersion] = useState(0);
+  const [loadedVersion, setLoadedVersion] = useState(-1);
   const load = () => setVersion((v) => v + 1);
 
   useEffect(() => {
@@ -41,6 +42,7 @@ export default function PlayerClient({ username }: { username: string }) {
       if (!alive) return;
       setGames(Array.isArray(g) ? g : []);
       if (!p.error) setProfile(p);
+      setLoadedVersion(version);
     });
     return () => { alive = false; };
   }, [username, version]);
@@ -152,14 +154,15 @@ export default function PlayerClient({ username }: { username: string }) {
 
       <section>
         <div className="flex flex-wrap gap-2 items-center mb-2">
-          <h2 className="text-lg font-semibold mr-2">Games ({shown.length})</h2>
+          <h2 className="text-lg font-semibold mr-2">Games ({shown.length}){shown.length > 200 && <span className="ml-2 text-xs font-normal text-zinc-500">showing the 200 most recent</span>}</h2>
           <select value={timeClass} onChange={(e) => setTimeClass(e.target.value)} className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm">
             <option value="">All time controls</option>
             {[...new Set(games.map((g) => g.timeClass))].map((t) => <option key={t}>{t}</option>)}
           </select>
           {opening && <button onClick={() => setOpening("")} className="text-sm px-2 py-1 rounded bg-zinc-800">{opening} ✕</button>}
         </div>
-        {games.length === 0 && <p className="text-sm text-zinc-400">No games stored yet. Sync from chess.com to begin.</p>}
+        {loadedVersion < 0 && <p className="text-sm text-zinc-400">Loading your games…</p>}
+        {loadedVersion >= 0 && games.length === 0 && <p className="text-sm text-zinc-400">No games stored yet. Sync from chess.com to begin.</p>}
         <div className="divide-y divide-zinc-800 rounded border border-zinc-800">
           {shown.slice(0, 200).map((g) => {
             const opp = g.userColor === "w" ? g.black : g.white;
