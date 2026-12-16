@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
-import { hangingPieces, isDarkSquare, pawnStructure, positionFacts } from "../src/lib/facts";
+import { hangingPieces, isDarkSquare, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
 import { classify, winPercent } from "../src/lib/analyze";
 import { openingFamily, openingFromEcoUrl, parseTimeControl, pliesFromPgn } from "../src/lib/pgn";
 
@@ -69,7 +69,6 @@ test("PGN clocks become time spent per move", () => {
   assert.equal(plies[2].timeSpent, 13); // 181 + 2 - 170
 });
 
-import { lineOutcome } from "../src/lib/facts";
 
 test("a king walking to g1 in an endgame is not 'castling'", () => {
   const fen = "8/5k2/8/8/8/8/5PPP/5K2 w - - 0 40";
@@ -83,4 +82,50 @@ test("real castling is reported", () => {
   const out = lineOutcome("best", fen, "w", ["e1g1", "e8c8"], undefined, positionFacts(fen));
   assert.ok(out.notes.includes("White castles"));
   assert.ok(out.notes.includes("Black castles"));
+});
+
+const after = (fen: string, from: string, to: string) => {
+  const chess = new Chess(fen);
+  const mv = chess.move({ from, to });
+  return tacticsOfMove(chess, mv.san, mv.to);
+};
+
+test("pin to the king: Bc5 pins the queen on e3 to the king on g1", () => {
+  const notes = after("6k1/8/3b4/8/8/4Q3/8/6K1 b - - 0 1", "d6", "c5");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /pins White's queen on e3 to the king on g1/);
+});
+
+test("relative pin: Bb5 pins the knight on c6 to the queen on d7", () => {
+  const notes = after("7k/3q4/2n5/8/8/8/8/5BK1 w - - 0 1", "f1", "b5");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /pins Black's knight on c6 to the queen on d7/);
+});
+
+test("skewer: Re1+ skewers the king on e5 to the queen on e8", () => {
+  const notes = after("4q3/8/8/4k3/8/8/8/R6K w - - 0 1", "a1", "e1");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /skewers Black's king on e5: when it moves, the queen on e8/);
+});
+
+test("fork: Nc7+ forks the king and the rook", () => {
+  const notes = after("r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5", "c7");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /forks the rook on a8 and the king on e8|forks the king on e8 and the rook on a8/);
+});
+
+test("quiet move creates no tactic notes", () => {
+  assert.deepEqual(after("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "e1", "f2"), []);
+});
+
+test("line outcome names exactly what each side loses (queen for a bishop, not 'a rook')", () => {
+  const fen = "6k1/8/1p1b4/8/8/4Q3/8/6K1 b - - 0 1";
+  const root = positionFacts(fen);
+  // From White's view: Black plays Bc5 pinning the queen, White takes, pawn recaptures.
+  const out = lineOutcome("played", fen, "w", ["d6c5", "e3c5", "b6c5"], undefined, root);
+  const text = out.notes.join("\n");
+  assert.match(text, /pins White's queen on e3 to the king on g1/);
+  assert.match(text, /White loses a queen; Black loses a bishop/);
+  assert.match(text, /net −6/);
+  assert.doesNotMatch(text, /about a rook/);
 });

@@ -230,13 +230,78 @@ export function positionFacts(fen: string): PositionFacts {
 // ---------------------------------------------------------------------------
 // Lines: play out an engine line and describe what changed, from the mover's view.
 
+// ---------------------------------------------------------------------------
+// Tactics created by a move: pins, skewers and forks, computed from geometry.
+
+const RAYS: Record<string, [number, number][]> = {
+  b: [[1, 1], [1, -1], [-1, 1], [-1, -1]],
+  r: [[1, 0], [-1, 0], [0, 1], [0, -1]],
+};
+RAYS.q = [...RAYS.b, ...RAYS.r];
+
+const article = (piece: string) => `the ${NAME[piece]}`;
+
+/** Pins and skewers by the slider on `from` (bishop, rook or queen). */
+export function lineTactics(chess: Chess, from: Square): string[] {
+  const attacker = chess.get(from);
+  if (!attacker || !RAYS[attacker.type]) return [];
+  const notes: string[] = [];
+  const who = sideName(attacker.color as Color);
+  const victim = sideName(other(attacker.color as Color));
+  for (const [df, dr] of RAYS[attacker.type]) {
+    const hits: { square: Square; type: string; color: string }[] = [];
+    let f = fileOf(from) + df;
+    let r = rankOf(from) + dr;
+    while (f >= 0 && f < 8 && r >= 1 && r <= 8 && hits.length < 2) {
+      const p = chess.get(sq(f, r));
+      if (p) hits.push({ square: sq(f, r), type: p.type, color: p.color });
+      f += df;
+      r += dr;
+    }
+    if (hits.length < 2) continue;
+    const [front, back] = hits;
+    if (front.color === attacker.color || back.color === attacker.color) continue;
+    if (back.type === "k") {
+      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to the king on ${back.square}: the ${NAME[front.type]} cannot legally move off that line`);
+    } else if (front.type === "k" || (VALUE[front.type] > VALUE[back.type] && VALUE[back.type] >= 3)) {
+      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} skewers ${victim}'s ${NAME[front.type]} on ${front.square}: when it moves, ${article(back.type)} on ${back.square} behind it can be taken`);
+    } else if (VALUE[front.type] < VALUE[back.type] && VALUE[attacker.type] < VALUE[back.type]) {
+      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to ${article(back.type)} on ${back.square}: if it moves, ${article(back.type)} is exposed`);
+    }
+  }
+  return notes;
+}
+
+/** A fork: the piece on `from` attacks two or more targets worth attacking (king, more valuable, or undefended). */
+export function forkTargets(chess: Chess, from: Square): PieceRef[] {
+  const attacker = chess.get(from);
+  if (!attacker) return [];
+  const victimColor = other(attacker.color as Color);
+  return piecesOf(chess, victimColor).filter((p) => {
+    if (p.piece === "p") return false;
+    if (!chess.attackers(p.square as Square, attacker.color as Color).includes(from)) return false;
+    return p.piece === "k" || VALUE[p.piece] > VALUE[attacker.type] || chess.attackers(p.square as Square, victimColor).length === 0;
+  });
+}
+
+/** Everything tactical that the move just played (the last move on `chess`) creates. */
+export function tacticsOfMove(chess: Chess, mvSan: string, to: Square): string[] {
+  const p = chess.get(to);
+  if (!p) return [];
+  const notes = lineTactics(chess, to);
+  const targets = forkTargets(chess, to);
+  if (targets.length >= 2)
+    notes.push(`${sideName(p.color as Color)} ${mvSan} forks ${targets.map((t) => `${article(t.piece)} on ${t.square}`).join(" and ")}: both are attacked at once`);
+  return notes;
+}
+
 const pawnWord = (n: number) => (Math.abs(n) === 1 ? "a pawn" : `${Math.abs(n)} pawns`);
 
 function materialPhrase(swing: number): string | null {
   if (swing === 0) return null;
   const n = Math.abs(swing);
-  const what = n >= 9 ? "about a queen" : n >= 5 ? "about a rook" : n >= 3 ? "a piece" : pawnWord(n);
-  return swing > 0 ? `wins ${what} of material (+${n})` : `loses ${what} of material (−${n})`;
+  const what = n >= 3 ? `${n} points` : pawnWord(n);
+  return swing > 0 ? `comes out ${what} of material ahead (net +${n})` : `ends up ${what} of material down (net −${n})`;
 }
 
 function playOut(fen: string, uci: string[], minPlies: number, maxPlies: number) {
@@ -244,6 +309,7 @@ function playOut(fen: string, uci: string[], minPlies: number, maxPlies: number)
   const san: string[] = [];
   const used: string[] = [];
   const events: string[] = [];
+  const lost: Record<Color, string[]> = { w: [], b: [] };
   for (const m of uci) {
     if (san.length >= maxPlies) break;
     let mv;
@@ -255,13 +321,23 @@ function playOut(fen: string, uci: string[], minPlies: number, maxPlies: number)
     san.push(mv.san);
     used.push(m);
     const who = sideName(mv.color as Color);
-    if (mv.captured) events.push(`${who} ${mv.san} captures the ${NAME[mv.captured]} on ${mv.to}`);
+    if (mv.captured) {
+      events.push(`${who} ${mv.san} captures the ${NAME[mv.captured]} on ${mv.to}`);
+      lost[other(mv.color as Color)].push(NAME[mv.captured]);
+    }
     if (mv.san.includes("+")) events.push(`${who} ${mv.san} gives check`);
     if (mv.promotion) events.push(`${who} promotes on ${mv.to}`);
+    for (const t of tacticsOfMove(chess, mv.san, mv.to as Square)) events.push(`After ${mv.san}: ${t}`);
     // Stop once the position is quiet and we've shown enough moves.
     if (san.length >= minPlies && !mv.captured && !chess.inCheck()) break;
   }
-  return { chess, san, used, events };
+  return { chess, san, used, events, lost };
+}
+
+function lossesNote(lost: Record<Color, string[]>): string | null {
+  const list = (c: Color) => (lost[c].length ? lost[c].map((n) => `a ${n}`).join(", ") : "nothing");
+  if (!lost.w.length && !lost.b.length) return null;
+  return `Pieces captured in this line: White loses ${list("w")}; Black loses ${list("b")}`;
 }
 
 function structureNotes(before: SideFacts, after: SideFacts, who: string, ctx: { castledInLine: boolean; endgame: boolean }): string[] {
@@ -291,13 +367,15 @@ export function lineOutcome(
   evalLine: EngineLine | undefined,
   rootFacts: PositionFacts,
 ): LineOutcome {
-  const { chess, san, used, events } = playOut(rootFen, uci, 4, 10);
+  const { chess, san, used, events, lost } = playOut(rootFen, uci, 4, 10);
   const endFacts = positionFacts(chess.fen());
   const me = mover;
   const them = other(mover);
   const balance = (f: PositionFacts) => f[me].material - f[them].material;
   const materialSwing = balance(endFacts) - balance(rootFacts);
   const notes: string[] = [...events];
+  const ln = lossesNote(lost);
+  if (ln) notes.push(ln);
   const mp = materialPhrase(materialSwing);
   if (mp) notes.push(`After this line ${sideName(me)} ${mp}`);
   const endgame = rootFacts.phase === "endgame";
@@ -339,15 +417,7 @@ function describeReply(fenAfter: string, replyUci: string | undefined): string[]
   if (mv.captured) notes.push(`${who} can take the ${NAME[mv.captured]} on ${mv.to} with ${mv.san}`);
   if (mv.san.includes("#")) notes.push(`${mv.san} is checkmate`);
   else if (mv.san.includes("+")) notes.push(`${mv.san} comes with check`);
-  // Fork detection: the moved piece now attacks two or more valuable targets.
-  const victimColor = other(mv.color as Color);
-  const targets = piecesOf(chess, victimColor).filter((p) => {
-    if (p.piece === "p") return false;
-    const attackers = chess.attackers(p.square as Square, mv.color as Color);
-    return attackers.includes(mv.to as Square) && (VALUE[p.piece] > VALUE[mv.piece] || p.piece === "k" || chess.attackers(p.square as Square, victimColor).length === 0);
-  });
-  if (targets.length >= 2)
-    notes.push(`${mv.san} attacks ${targets.map((t) => `the ${NAME[t.piece]} on ${t.square}`).join(" and ")} at once (a fork/double attack)`);
+  notes.push(...tacticsOfMove(chess, mv.san, mv.to as Square));
   return notes;
 }
 

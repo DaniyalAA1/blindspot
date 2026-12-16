@@ -44,7 +44,7 @@ const SYSTEM = `You are Blindspot, a chess coach in the spirit of the best YouTu
 
 You are given:
 - Engine lines from Stockfish (the source of truth for what is good or bad).
-- Facts about the position computed by code (material, hanging pieces, pawn structure, king safety, center control, weak squares, bishops). These are verified.
+- Facts about the position computed by code (material, hanging pieces, pins, skewers, forks, which pieces each side loses in a line, pawn structure, king safety, center control, weak squares, bishops). These are verified.
 - The player's history, when available.
 
 Hard rules, because a wrong explanation is worse than none:
@@ -53,6 +53,7 @@ Hard rules, because a wrong explanation is worse than none:
 3. Never contradict the engine. If the best move's advantage is long-term (structure, king safety, piece activity), say so plainly instead of inventing a tactic.
 4. Speak to the player as "you". Use square names (e.g. "the d5 square") so they can find things on the board.
 5. Be concise: each text field is 1-4 short sentences. No headings, no bullet lists, no markdown.
+6. When the facts name a pin, skewer or fork, that tactic is the heart of the explanation: name it and the squares involved. When you say what is won or lost, use the "Pieces captured in this line" fact word for word (e.g. "your queen for a bishop"); never estimate material from the point count.
 
 Field guide:
 - headline: one punchy sentence naming the core issue (e.g. "Qxd5 grabs a pawn but leaves your bishop on f4 hanging").
@@ -204,7 +205,8 @@ export async function explainWithGemini(
           response_format: { type: "text", mime_type: "application/json", schema: z.toJSONSchema(ExplanationSchema) },
           store: false,
         },
-        { maxRetries: 0 },
+        // Free-tier models can stall under load; give up and try the next one.
+        { maxRetries: 0, timeout: 30_000 },
       );
       const raw = interaction.output_text;
       if (!raw) throw new Error("Gemini returned no text");
@@ -214,7 +216,7 @@ export async function explainWithGemini(
     } catch (e) {
       lastError = e;
       const msg = e instanceof Error ? e.message : String(e);
-      if (!/\b(503|429)\b|high demand|overloaded|unavailable|resource.?exhausted|quota/i.test(msg)) throw e;
+      if (!/\b(503|429)\b|high demand|overloaded|unavailable|resource.?exhausted|quota|timed? ?out|timeout|abort/i.test(msg)) throw e;
     }
   }
   throw lastError;
