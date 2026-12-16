@@ -67,6 +67,13 @@
   check / capture / threat / quiet), clock per opening (first 10 moves, clock left after move 15, time-loss rate),
   and **Spot it fast**: timed puzzles from the player's own missed strong moves, beat-your-long-think-line timer,
   checks-and-captures reveal, spaced repetition (`tm-` keys).
+- **Today's training** (`/train/<user>`, `src/lib/training.ts` tested, `trainPools.ts`): one daily session mixing
+  reviewed mistakes, opening habits and Spot-it-fast positions. Slots are shared by the win chance each source gave
+  up (min 2 each), due misses first, then new positions by cost, interleaved. Every first try is judged by
+  Stockfish (`/api/train/judge`), feeds spaced repetition and `training-log.json`; the page shows streak, weekly
+  first-try rate and last-2-weeks vs before per source, plus the ranked plan. Shared `TrainRunner` component.
+- **Clock lab v2**: Spot it fast runs in rounds of 10 from the due queue; long-think success month by month
+  (`ClockReport.monthly`, report v2); plan gets a "Long thinks that don't find the move" item from the clock report.
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
@@ -74,8 +81,8 @@
 
 1. **Opening lab, round 2.**
    - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
-   - Spot it fast: a due queue across sessions (records exist), and a "blitz round" of 10 positions.
-   - Clock lab trend: the long-think success rate month by month.
+   - Auto-refresh after import: rescan openings and clock in the background so training stays current.
+   - Quiet-position trainer: "pick the plan" drills for the quiet positions where most long thinks go.
    - Scan favourites automatically after an import (today: the "Scan all" button).
    - Leak trend over longer windows (a chart of repeats per month), now that each leak has a 30-day trend.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.

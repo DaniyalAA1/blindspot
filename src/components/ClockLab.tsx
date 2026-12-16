@@ -1,12 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Chess } from "chess.js";
-import Board, { type BoardArrow } from "./Board";
+import { useEffect, useState } from "react";
+import TrainRunner from "./TrainRunner";
 import type { ClockReport, JudgedThink, ThinkStats } from "@/lib/clock";
-import { checksAndCaptures } from "@/lib/facts";
-import { playUci, readNdjson } from "@/lib/ui";
-import { playSound, soundForSan } from "@/lib/sound";
+import type { TrainItem } from "@/lib/training";
+import { readNdjson } from "@/lib/ui";
 
 const KIND_LABEL: Record<string, { title: string; sub: string }> = {
   opportunity: { title: "One strong move to find", sub: "Stockfish's move was clearly better than anything else" },
@@ -21,10 +19,7 @@ const TYPE_STYLE: Record<JudgedThink["bestType"], { label: string; cls: string }
   quiet: { label: "Quiet move", cls: "bg-sky-500/15 text-sky-200 border-sky-400/30" },
 };
 const rate = (s: ThinkStats) => (s.n ? Math.round((s.good / s.n) * 100) : 0);
-const num = (m: { moveNumber: number; color: "w" | "b" }, san: string) => `${m.moveNumber}${m.color === "w" ? "." : "…"}${san}`;
-const puzzleId = (m: JudgedThink) => `tm-${m.gameId}-${m.ply}`.toLowerCase().replace(/[^a-z0-9-]/g, "");
 
-interface Verdict { san: string; isBest: boolean; winLoss: number; bestSan: string | null }
 
 export default function ClockLab({ username }: { username: string }) {
   const [report, setReport] = useState<ClockReport | null>(null);
@@ -98,7 +93,8 @@ export default function ClockLab({ username }: { username: string }) {
             </section>
           )}
 
-          <SpotItFast username={username} report={report} />
+          <SpotItFast username={username} />
+          <LongThinkTrend monthly={report.monthly} />
 
           <section className="space-y-3">
             <div>
@@ -187,171 +183,62 @@ export default function ClockLab({ username }: { username: string }) {
   );
 }
 
-/** Timed puzzles from the player's own missed strong moves: find it faster than your long-think line. */
-function SpotItFast({ username, report }: { username: string; report: ClockReport }) {
-  const pool = report.missedAttacks;
-  const [i, setI] = useState(0);
-  const [verdict, setVerdict] = useState<Verdict | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [tries, setTries] = useState(0);
-  const [running, setRunning] = useState(false); // the clock starts when the player says go
-  const [started, setStarted] = useState(() => Date.now());
-  const [now, setNow] = useState(() => Date.now());
-  const [stopped, setStopped] = useState<number | null>(null);
-  const [score, setScore] = useState({ done: 0, fast: 0, found: 0, secs: 0 });
-  const [showCct, setShowCct] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const m = pool[i % Math.max(1, pool.length)];
-  const limit = m ? report.thresholds[m.timeControl]?.long ?? 10 : 10;
-  const solved = !!verdict && (verdict.isBest || verdict.winLoss < 5);
-
+/** Spot it fast: rounds of 10 of the player's missed strong moves, due ones first, timed against their long-think line. */
+function SpotItFast({ username }: { username: string }) {
+  const [items, setItems] = useState<TrainItem[] | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    if (stopped !== null || !running) return;
-    const t = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(t);
-  }, [stopped, i, running]);
-
-  const cct = useMemo(() => (m ? checksAndCaptures(m.fen) : { checks: [], captures: [] }), [m]);
-  if (!m) return null;
-  const elapsed = running ? Math.max(0, ((stopped ?? now) - started) / 1000) : 0;
-  const over = elapsed > limit;
-  const shown = solved || (verdict && tries >= 2) ? playUci(m.fen, [m.bestUci]) : { fen: m.fen, last: null };
-
-  const onMove = (from: string, to: string, promotion?: string) => {
-    if (checking || solved || !running) return false;
-    const uci = from + to + (promotion ?? "");
-    let san: string;
-    try {
-      san = new Chess(m.fen).move({ from, to, promotion }).san;
-    } catch {
-      return false;
-    }
-    playSound(soundForSan(san));
-    setChecking(true);
-    const t = (Date.now() - started) / 1000;
-    fetch("/api/openings/judge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, fen: m.fen, uci, leak: puzzleId(m), first: tries === 0 }) })
-      .then((r) => r.json())
-      .then((j) => {
-        setChecking(false);
-        const v: Verdict = { san: j.san ?? san, isBest: !!j.isBest, winLoss: j.winLoss ?? 100, bestSan: j.bestSan ?? m.bestSan };
-        const ok = v.isBest || v.winLoss < 5;
-        playSound(ok ? "good" : "bad");
-        setVerdict(v);
-        setTries((n) => n + 1);
-        if (ok || tries >= 1) {
-          setStopped(started + t * 1000); // the clock stops when the move is played, not when the verdict arrives
-          setScore((s) => ({ done: s.done + 1, found: s.found + (ok && tries === 0 ? 1 : 0), fast: s.fast + (ok && tries === 0 && t <= limit ? 1 : 0), secs: s.secs + t }));
-        }
-      })
-      .catch(() => setChecking(false));
-    return false; // the board shows the position from props: the right answer is played in once judged
-  };
-
-  const start = () => {
-    setRunning(true);
-    setStarted(Date.now());
-    setNow(Date.now());
-  };
-
-  const next = () => {
-    setRunning(true);
-    setI((x) => x + 1);
-    setVerdict(null);
-    setTries(0);
-    setShowCct(false);
-    setStopped(null);
-    setStarted(Date.now());
-    setNow(Date.now());
-    wrap.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  };
-
-  const arrows: BoardArrow[] = shown.last ? [{ from: shown.last.from, to: shown.last.to, color: "green" }] : [];
-  const type = TYPE_STYLE[m.bestType];
-
+    let alive = true;
+    fetch(`/api/train?username=${encodeURIComponent(username)}&only=clock&size=10`).then((r) => r.json()).then((d) => { if (alive) setItems(d.items ?? []); });
+    return () => { alive = false; };
+  }, [username, round]);
+  if (!items) return null;
   return (
-    <section ref={wrap} className="panel relative overflow-hidden p-5 animate-[fadeUp_400ms_ease-out_both]">
-      <div className="absolute -top-24 -left-16 w-80 h-80 rounded-full bg-violet-600/20 blur-3xl pointer-events-none" />
-      <div className="relative grid lg:grid-cols-[minmax(280px,460px)_1fr] gap-6">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-300">{m.color === "w" ? "White" : "Black"} to move · vs {m.opponent}</span>
-            <span className={`font-mono text-2xl font-semibold tabular-nums ${stopped !== null ? (solved && elapsed <= limit ? "text-emerald-300" : "text-zinc-300") : over ? "text-red-400" : "text-white"}`}>
-              {elapsed.toFixed(1)}s
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-            <div className={`h-full transition-[width] duration-100 ${over ? "bg-red-500" : "bg-gradient-to-r from-emerald-400 to-amber-400"}`} style={{ width: `${Math.min(100, (elapsed / limit) * 100)}%` }} />
-          </div>
-          <div className="relative">
-            <Board fen={shown.fen} orientation={m.color === "b" ? "black" : "white"} lastMove={shown.last} arrows={arrows} onMove={running ? onMove : undefined} />
-            {!running && (
-              <div className="absolute inset-0 z-30 grid place-items-center rounded-lg bg-zinc-950/60 backdrop-blur-md">
-                <button onClick={start} className="btn-primary px-6 py-3 text-lg">▶ Start the clock</button>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="space-y-4 min-w-0">
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Spot it fast</h2>
-            <p className="text-sm text-zinc-400">
-              Positions from your games where a strong move was there and you missed it. Find it in under <b className="text-zinc-200">{limit}s</b>, your long-think line in {m.timeControl}.
-              {" "}Puzzle {(i % pool.length) + 1} of {pool.length}.
-            </p>
-          </div>
-
-          {running && !verdict && !checking && (
-            <div className="space-y-2">
-              <p className="text-sm text-zinc-300">Scan in order: <b>checks</b>, <b>captures</b>, <b>threats</b>. Then play your move on the board.</p>
-              <button onClick={() => setShowCct((v) => !v)} className="text-xs text-violet-300 hover:text-violet-200">{showCct ? "Hide" : "Stuck? Show"} every check and capture</button>
-            </div>
-          )}
-          {checking && <p className="text-sm text-zinc-400 animate-pulse">Stockfish is checking…</p>}
-          {verdict && (
-            <div className={`rounded-xl p-4 border ${solved ? "bg-emerald-500/10 border-emerald-400/40" : "bg-red-500/10 border-red-400/40 animate-[shake_380ms_ease-in-out]"}`}>
-              {solved
-                ? <p className="text-emerald-100"><b>✓ {verdict.san}</b>{verdict.isBest ? " is Stockfish's move" : " works"}, found in {elapsed.toFixed(1)}s{elapsed <= limit ? ". That's under your long-think line." : ". Next time, aim for under " + limit + "s."}</p>
-                : tries >= 2 || stopped !== null
-                  ? <p className="text-red-100"><b>{verdict.san}</b> gives up {verdict.winLoss}% win chance. The move was <b className="text-emerald-300">{num(m, m.bestSan)}</b>.</p>
-                  : <p className="text-red-100"><b>{verdict.san}</b> gives up {verdict.winLoss}% win chance. One more try.</p>}
-            </div>
-          )}
-
-          {(showCct || stopped !== null) && (
-            <div className="space-y-2 text-sm">
-              <div><span className="text-zinc-500 mr-2">Checks:</span>{cct.checks.length ? cct.checks.map((c) => <Chip key={c} san={c} best={stopped !== null && c === m.bestSan} />) : <span className="text-zinc-500">none</span>}</div>
-              <div><span className="text-zinc-500 mr-2">Captures:</span>{cct.captures.length ? cct.captures.map((c) => <Chip key={c} san={c} best={stopped !== null && c === m.bestSan} />) : <span className="text-zinc-500">none</span>}</div>
-            </div>
-          )}
-
-          {stopped !== null && (
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${type.cls}`}>{type.label}</span>
-                <span className="text-zinc-300">Stockfish: <b className="font-mono">{m.bestLine.slice(0, 5).join(" ")}</b></span>
-              </div>
-              <p className="text-zinc-400">
-                In the game you thought for <b className="text-zinc-200">{Math.round(m.secs)}s</b> and played <b className="font-mono text-zinc-200">{num(m, m.san)}</b>, giving up {m.winLoss}% win chance.
-                {m.bestType === "quiet" ? " The answer was a quiet move: after the forcing moves, ask which piece is worst and what your opponent wants." : m.bestType === "threat" ? " The answer was a threat: a move that attacks a piece that is loose or worth more than the attacker." : ""}
-              </p>
-              <div className="flex gap-2 pt-1">
-                <button onClick={next} className="btn-primary px-4 py-1.5 text-sm">Next position →</button>
-                <Link href={`/review/${username}/${m.gameId}?ply=${m.ply}`} className="px-3 py-1.5 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">Open the game</Link>
-              </div>
-            </div>
-          )}
-
-          {score.done > 0 && (
-            <p className="text-xs text-zinc-400">
-              This session: {score.found}/{score.done} found on the first try, {score.fast} under the clock · average {(score.secs / score.done).toFixed(1)}s
-            </p>
-          )}
-        </div>
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">Spot it fast</h2>
+        <p className="text-sm text-zinc-400">Rounds of 10 positions from your games where a strong move was there and you missed it. Ones you missed before come first; solved ones come back later and later.</p>
       </div>
+      {items.length
+        ? <TrainRunner key={round} username={username} items={items} onRestart={() => setRound((r) => r + 1)} restartLabel="Next round of 10" />
+        : <p className="panel p-4 text-sm text-zinc-400">All caught up: every position is scheduled for later. Rescan with more games to add new ones.</p>}
     </section>
   );
 }
 
-function Chip({ san, best }: { san: string; best: boolean }) {
-  return <span className={`inline-block font-mono text-xs px-1.5 py-0.5 rounded-md mr-1 mb-1 ${best ? "bg-emerald-500 text-zinc-950 font-bold" : "bg-white/5 text-zinc-300"}`}>{san}</span>;
+/** Month by month: how often long thinks and normal-speed moves found a good move when there was something to find. */
+function LongThinkTrend({ monthly }: { monthly: ClockReport["monthly"] }) {
+  const months = monthly.filter((m) => m.long.n >= 8);
+  if (months.length < 2) return null;
+  const pctOf = (s: { n: number; good: number }) => (s.n ? Math.round((s.good / s.n) * 100) : 0);
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">Your long thinks, month by month</h2>
+        <p className="text-sm text-zinc-400">In positions with something to find (an attack on the king, or one clearly best move): how often you found a good move. The goal is the violet bar catching up with the blue one.</p>
+      </div>
+      <div className="panel p-5">
+        <div className="flex items-end gap-4 h-44">
+          {months.map((m) => (
+            <div key={m.month} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+              <div className="flex items-end gap-1 w-full h-full justify-center">
+                {([["long", m.long, "from-violet-600 to-fuchsia-400"], ["normal", m.normal, "from-sky-600 to-cyan-300"]] as const).map(([k, s, grad]) => (
+                  <div key={k} className="flex flex-col items-center justify-end h-full w-1/2 max-w-8">
+                    <span className="text-[10px] tabular-nums text-zinc-300">{pctOf(s)}%</span>
+                    <div className={`w-full rounded-t-md bg-gradient-to-t ${grad}`} style={{ height: `${pctOf(s)}%` }} title={`${s.good} of ${s.n}`} />
+                  </div>
+                ))}
+              </div>
+              <span className="text-xs text-zinc-500">{new Date(m.month + "-01T00:00:00Z").toLocaleDateString(undefined, { month: "short", year: "2-digit", timeZone: "UTC" })}</span>
+              <span className="text-[10px] text-zinc-600">{m.long.n} long</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-4 text-xs text-zinc-400 mt-3">
+          <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-violet-500 mr-1" />Long thinks</span>
+          <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-sky-500 mr-1" />Normal speed</span>
+        </div>
+      </div>
+    </section>
+  );
 }

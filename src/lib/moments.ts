@@ -1,0 +1,56 @@
+// The player's reviewed mistakes, as trainable positions (server only: reads the data folder).
+import { listAnalyzedIds, loadAnalysis, loadGame, loadPuzzles, type PuzzleRecord } from "./store";
+import type { Color } from "./types";
+
+export interface MomentPuzzle {
+  gameId: string;
+  ply: number;
+  san: string;
+  moveNumber: number;
+  color: Color;
+  classification: string;
+  winLoss: number;
+  phase: string;
+  tags: string[];
+  fen: string;
+  bestSan: string | null;
+  opening: string;
+  endTime: number;
+  opponent: string;
+  puzzle: PuzzleRecord | null;
+}
+
+export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
+  const ids = await listAnalyzedIds(username);
+  const puzzles = await loadPuzzles(username);
+  const out: MomentPuzzle[] = [];
+  for (const id of ids) {
+    const analysis = await loadAnalysis(username, id);
+    if (!analysis?.moments?.length) continue;
+    const game = await loadGame(username, analysis.gameId);
+    if (!game) continue;
+    for (const m of analysis.moments) {
+      const ply = game.plies[m.ply - 1];
+      const a = analysis.plies[m.ply - 1];
+      if (!ply || !a) continue;
+      out.push({
+        gameId: game.id,
+        ply: m.ply,
+        san: m.san,
+        moveNumber: ply.moveNumber,
+        color: ply.color,
+        classification: m.classification,
+        winLoss: Math.round(m.winLoss),
+        phase: m.phase,
+        tags: m.tags,
+        fen: ply.fenBefore,
+        bestSan: a.bestSan,
+        opening: game.opening,
+        endTime: game.endTime,
+        opponent: (ply.color === "w" ? game.black : game.white).username,
+        puzzle: puzzles[`${game.id}:${m.ply}`] ?? null,
+      });
+    }
+  }
+  return out.sort((a, b) => b.winLoss - a.winLoss);
+}

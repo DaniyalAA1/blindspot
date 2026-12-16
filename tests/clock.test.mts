@@ -58,7 +58,7 @@ test("summary and insights compare long thinks with normal-speed moves", () => {
   assert.equal(s.stats.opportunity.long.good, 0);
   assert.equal(s.stats.opportunity.normal.good, 6);
   assert.equal(s.cct.capture, 6);
-  const text = clockInsights({ version: 1, createdAt: 0, depth: 12, gamesScanned: 10, thresholds: {}, openings: [], ...s }).join(" ");
+  const text = clockInsights({ version: 2, createdAt: 0, depth: 12, gamesScanned: 10, thresholds: {}, openings: [], ...s }).join(" ");
   assert.match(text, /long thinks found it 0% .* normal-speed moves 100%/);
   assert.match(text, /6 captures/);
 });

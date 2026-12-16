@@ -2,12 +2,13 @@
 // player's own data (games, engine-scanned openings, reviewed mistakes, clock use).
 // Ranking uses expected points (a win is 1, a draw 0.5): a habit that gives up 15% win chance
 // in 20 games costs about 3 points. Every number shown to the player is a count from their games.
+import type { ClockReport } from "./clock";
 import type { OpeningReport } from "./openings";
 import { scorePct } from "./openings";
 import type { PlayerProfile } from "./types";
 
 export interface PlanItem {
-  kind: "leak" | "opening" | "time" | "pattern" | "scan";
+  kind: "leak" | "opening" | "time" | "pattern" | "scan" | "clock";
   title: string;
   detail: string;
   points: number; // estimated points at stake (for ranking only)
@@ -26,7 +27,7 @@ function numbered(index: number, san: string): string {
   return `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "..."}${san}`;
 }
 
-export function buildPlan(username: string, profile: PlayerProfile, reports: OpeningReport[]): PlanItem[] {
+export function buildPlan(username: string, profile: PlayerProfile, reports: OpeningReport[], clock: ClockReport | null = null): PlanItem[] {
   const items: PlanItem[] = [];
   const u = encodeURIComponent(username);
   const overall = scorePct({ w: profile.results.win, d: profile.results.draw, l: profile.results.loss });
@@ -78,6 +79,24 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       href: `/clock/${u}`,
       cta: "Open the clock lab",
     });
+  }
+
+  // 3b. Long thinks that miss the strong move (from the clock lab's engine check). Points count only
+  // the scanned games, no extrapolation, and assume half of it is fixable.
+  if (clock) {
+    const o = clock.stats.opportunity;
+    const missedLong = clock.missedAttacks.filter((m) => m.long);
+    if (o.long.n >= 10 && missedLong.length >= 5) {
+      const lg = Math.round((o.long.good / o.long.n) * 100), nm = o.normal.n ? Math.round((o.normal.good / o.normal.n) * 100) : null;
+      items.push({
+        kind: "clock",
+        title: "Long thinks that don't find the move",
+        detail: `When one move was clearly best, your long thinks found it ${lg}% of the time${nm !== null ? ` (normal-speed moves: ${nm}%)` : ""}, across ${clock.gamesScanned} recent games. Train spotting it fast in your own positions.`,
+        points: missedLong.reduce((a, m) => a + m.winLoss, 0) / 100 / 2,
+        href: `/clock/${u}`,
+        cta: "Spot it fast",
+      });
+    }
   }
 
   // 4. The most frequent mistake pattern in reviewed games.

@@ -192,3 +192,13 @@ export async function loadClockReport<T>(username: string): Promise<T | null> {
 export async function saveClockReport(username: string, report: unknown): Promise<void> {
   await writeJson(path.join(userDir(username), "clock.json"), report);
 }
+
+// ---- Today's training: every first attempt, so progress can be shown over weeks ----
+export async function loadTrainingLog<T>(username: string): Promise<T[]> {
+  return (await readJson<T[]>(path.join(userDir(username), "training-log.json"))) ?? [];
+}
+export async function appendTrainingLog(username: string, entry: unknown): Promise<void> {
+  const log = await loadTrainingLog<unknown>(username);
+  log.push(entry);
+  await writeJson(path.join(userDir(username), "training-log.json"), log.slice(-5000));
+}

@@ -5,7 +5,7 @@ import { positionKind, type PositionKind } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
 import type { Color, Game } from "./types";
 
-export const CLOCK_REPORT_VERSION = 1;
+export const CLOCK_REPORT_VERSION = 2;
 const OPENING_MOVES = 10; // the player's first 10 moves count as "the opening" for clock purposes
 
 function median(xs: number[]): number {
@@ -169,6 +169,9 @@ export interface ClockReport {
   missedAttacks: JudgedThink[]; // attacking positions where the player missed a strong move, worst first
   // Of the missed strong moves: how many were a check, a capture, a threat (attacks a loose or bigger piece), or quiet.
   cct: { missed: number; check: number; capture: number; threat: number; quiet: number };
+  // Month by month, positions with something to find (attack on the king, or one clear best move):
+  // how often long thinks and normal-speed moves found a good move.
+  monthly: { month: string; long: { n: number; good: number }; normal: { n: number; good: number } }[];
 }
 
 export function emptyStats(): ClockReport["stats"] {
@@ -176,7 +179,7 @@ export function emptyStats(): ClockReport["stats"] {
   return { attack: { long: z(), normal: z() }, defense: { long: z(), normal: z() }, quiet: { long: z(), normal: z() }, opportunity: { long: z(), normal: z() } };
 }
 
-export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "missedAttacks" | "cct"> {
+export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "missedAttacks" | "cct" | "monthly"> {
   const stats = emptyStats();
   const add = (s: ThinkStats, j: JudgedThink) => {
     s.n++;
@@ -190,9 +193,20 @@ export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "m
   }
   // Positions with something to find (an attack on the king, or one clearly best move) that the player missed.
   const missedAttacks = judged.filter((j) => (j.kind === "attack" || j.opportunity) && j.winLoss >= 8).sort((a, b) => Number(b.long) - Number(a.long) || b.winLoss - a.winLoss);
+  const months = new Map<string, ClockReport["monthly"][number]>();
+  for (const j of judged) {
+    if (j.kind !== "attack" && !j.opportunity) continue;
+    const month = new Date(j.endTime * 1000).toISOString().slice(0, 7);
+    const m = months.get(month) ?? { month, long: { n: 0, good: 0 }, normal: { n: 0, good: 0 } };
+    const s = m[j.long ? "long" : "normal"];
+    s.n++;
+    if (j.winLoss < 5) s.good++;
+    months.set(month, m);
+  }
   return {
     stats,
-    missedAttacks: missedAttacks.slice(0, 40),
+    monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
+    missedAttacks: missedAttacks.slice(0, 60),
     cct: {
       missed: missedAttacks.length,
       check: missedAttacks.filter((m) => m.bestType === "check").length,
