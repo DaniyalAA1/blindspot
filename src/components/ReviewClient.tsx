@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Board, { type BoardArrow } from "./Board";
+import Board, { type BoardArrow, type BoardBadge } from "./Board";
 import EvalBar from "./EvalBar";
 import EvalGraph from "./EvalGraph";
 import TimeChart from "./TimeChart";
-import type { Explanation, Game, GameAnalysis } from "@/lib/types";
-import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, playUci, readNdjson, whiteWin } from "@/lib/ui";
+import type { Classification, Explanation, Game, GameAnalysis } from "@/lib/types";
+import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, playUci, readNdjson, tacticsShown, whiteWin } from "@/lib/ui";
+import { isMuted, playSound, setMuted, soundForSan } from "@/lib/sound";
 
 interface LineView {
   label: "played" | "best" | "alternative";
@@ -26,7 +27,37 @@ interface Demo {
   step: number | null; // index into explanation.demo, if driven by the walkthrough
 }
 
+interface TryResult {
+  san: string;
+  uci: string;
+  isBest: boolean;
+  isPlayed: boolean;
+  winLoss: number;
+  classification: Classification;
+  reply: { san: string | null; uci: string | null } | null;
+}
+
+interface Quiz {
+  status: "asking" | "checking" | "tried" | "done";
+  tries: number;
+  attempt: TryResult | null;
+  solved: boolean;
+  showReply: boolean; // after a miss, the opponent's answer is played on the board
+}
+
 const LINE_TITLE: Record<LineView["label"], string> = { played: "What you played", best: "Engine's best", alternative: "Also good" };
+const STEP_MS = 850;
+const END_REASON: Record<string, string> = {
+  checkmated: "by checkmate", resigned: "by resignation", timeout: "on time", abandoned: "by abandonment",
+  stalemate: "by stalemate", repetition: "by repetition", agreed: "by agreement", insufficient: "by insufficient material",
+  timevsinsufficient: "timeout vs insufficient material", "50move": "by the 50-move rule",
+};
+
+function readPref(key: string, fallback: boolean) {
+  if (typeof window === "undefined") return fallback;
+  const v = window.localStorage.getItem(key);
+  return v === null ? fallback : v === "1";
+}
 
 export default function ReviewClient({ username, id }: { username: string; id: string }) {
   const [game, setGame] = useState<Game | null>(null);
@@ -41,7 +72,12 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const [explaining, setExplaining] = useState(false);
   const [useAI, setUseAI] = useState(true);
   const [demo, setDemo] = useState<Demo | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [quizFirst, setQuizFirst] = useState(() => readPref("blindspot-quiz-first", true));
+  const [muted, setMutedState] = useState(() => isMuted());
   const animRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const coachRef = useRef<HTMLDivElement>(null);
 
   const orientation = game?.userColor === "b" ? "black" : "white";
   const n = game?.plies.length ?? 0;
@@ -49,10 +85,11 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const stopAnim = () => {
     if (animRef.current) clearInterval(animRef.current);
     animRef.current = null;
+    setPlaying(false);
   };
 
   // ---- coach a move ----
-  const coach = async (ply: number, ai = useAI) => {
+  const coach = async (ply: number, ai = useAI, withQuiz = quizFirst) => {
     stopAnim();
     setMoment(ply);
     setIdx(ply - 1);
@@ -60,6 +97,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     setExpl(null);
     setExplaining(true);
     setAiError(null);
+    setQuiz(withQuiz ? { status: "asking", tries: 0, attempt: null, solved: false, showReply: false } : null);
     try {
       const res = await fetch("/api/explain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, id, ply, ai }) });
       const data = await res.json();
@@ -107,17 +145,53 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username, id]);
 
+  // ---- "your move first" ----
+  const tryMove = (from: string, to: string, promotion?: string) => {
+    if (!moment || !quiz || quiz.status !== "asking") return false;
+    const uci = from + to + (promotion ?? "");
+    setQuiz({ ...quiz, status: "checking" });
+    fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, id, ply: moment, uci }) })
+      .then((r) => r.json())
+      .then((res: TryResult & { error?: string }) => {
+        if (res.error) return setQuiz((q) => (q ? { ...q, status: "asking" } : q));
+        playSound(soundForSan(res.san));
+        const solved = res.isBest || res.winLoss < 5;
+        setTimeout(() => playSound(solved ? "good" : "bad"), 380);
+        setQuiz((q) => (q ? { ...q, status: "tried", tries: q.tries + 1, attempt: res, solved, showReply: false } : q));
+        // Then let the opponent answer on the board, so the punishment is visible.
+        if (!solved && res.reply?.uci) {
+          setTimeout(() => {
+            setQuiz((q) => (q && q.attempt?.uci === res.uci && q.status === "tried" ? { ...q, showReply: true } : q));
+            if (res.reply?.san) playSound(soundForSan(res.reply.san));
+          }, 1100);
+        }
+      })
+      .catch(() => setQuiz((q) => (q ? { ...q, status: "asking" } : q)));
+    return true;
+  };
+  const retry = () => setQuiz((q) => (q ? { ...q, status: "asking", attempt: null, showReply: false } : q));
+  const reveal = () => {
+    setQuiz((q) => (q ? { ...q, status: "done" } : q));
+    setTimeout(() => coachRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
+  };
+  const quizActive = !!quiz && quiz.status !== "done";
+
   // ---- demo playback ----
-  const playLine = (d: Omit<Demo, "plies">, target: number, animate = true) => {
+  const lineOf = (label: LineView["label"] | undefined) => lines.find((l) => l.label === label);
+
+  const animateTo = (base: Omit<Demo, "plies">, from: number, target: number, final?: Pick<Demo, "arrows" | "highlights">) => {
     stopAnim();
-    if (!animate || target === 0) return setDemo({ ...d, plies: target });
-    let k = 0;
-    setDemo({ ...d, plies: 0 });
+    if (from >= target) return setDemo({ ...base, plies: target, ...(final ?? {}) });
+    let k = from;
+    setDemo({ ...base, plies: k, arrows: [], highlights: [] });
+    setPlaying(true);
     animRef.current = setInterval(() => {
       k++;
-      setDemo((cur) => (cur ? { ...cur, plies: k } : cur));
-      if (k >= target) stopAnim();
-    }, 700);
+      const done = k >= target;
+      // Arrows appear once the moves have played out, so they match the board.
+      setDemo((cur) => (cur ? { ...cur, plies: k, ...(done && final ? final : {}) } : cur));
+      if (done) stopAnim();
+    }, STEP_MS);
   };
 
   const runStep = (i: number) => {
@@ -126,42 +200,73 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     if (!s) return;
     // Continue from where the previous step left off when it's the same line.
     const from = demo && demo.line === s.line && demo.plies <= s.plies ? demo.plies : 0;
-    if (s.plies === 0 || from === s.plies) {
-      stopAnim();
-      return setDemo({ line: s.line, plies: s.plies, arrows: s.arrows, highlights: s.highlight, caption: s.caption, step: i });
-    }
-    stopAnim();
-    let k = from;
-    setDemo({ line: s.line, plies: k, arrows: [], highlights: [], caption: s.caption, step: i });
-    animRef.current = setInterval(() => {
-      k++;
-      const done = k >= s.plies;
-      // Arrows appear once the moves have played out, so they match the board.
-      setDemo((cur) => (cur && cur.step === i ? { ...cur, plies: k, ...(done ? { arrows: s.arrows, highlights: s.highlight } : {}) } : cur));
-      if (done) stopAnim();
-    }, 700);
+    animateTo({ line: s.line, arrows: [], highlights: [], caption: s.caption, step: i }, from, s.plies, { arrows: s.arrows, highlights: s.highlight });
   };
 
-  useEffect(() => stopAnim, []);
+  const scrubTo = (plies: number, line = demo?.line) => {
+    if (!line) return;
+    stopAnim();
+    setDemo({ line, plies, arrows: [], highlights: [], caption: null, step: null });
+  };
+
+  const togglePlay = () => {
+    if (!demo) return;
+    if (playing) return stopAnim();
+    const len = lineOf(demo.line)?.uci.length ?? 0;
+    const start = demo.plies >= len ? 0 : demo.plies;
+    animateTo({ ...demo, caption: demo.caption, step: null }, start, len);
+  };
+
+  useEffect(() => () => { if (animRef.current) clearInterval(animRef.current); }, []);
 
   // ---- keyboard ----
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") { stopAnim(); setDemo(null); setIdx((i) => Math.max(0, i - 1)); }
-      if (e.key === "ArrowRight") { stopAnim(); setDemo(null); setIdx((i) => Math.min(n, i + 1)); }
+      if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
+      const len = demo ? lines.find((l) => l.label === demo.line)?.uci.length ?? 0 : 0;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (demo) scrubTo(Math.max(0, demo.plies - 1));
+        else { stopAnim(); setIdx((i) => Math.max(0, i - 1)); }
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        if (demo) scrubTo(Math.min(len, demo.plies + 1));
+        else { stopAnim(); setIdx((i) => Math.min(n, i + 1)); }
+      }
+      if (e.key === "Escape" && demo) { stopAnim(); setDemo(null); }
+      if (e.key === " " && demo) { e.preventDefault(); togglePlay(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [n]);
+  });
 
   // ---- what the board shows ----
   const view = useMemo(() => {
     if (!game) return null;
+    if (quizActive && moment) {
+      const root = game.plies[moment - 1].fenBefore;
+      if (quiz?.attempt) {
+        const reply = quiz.attempt.reply?.uci;
+        if (quiz.showReply && reply) {
+          const { fen, last, lastSan } = playUci(root, [quiz.attempt.uci, reply]);
+          return { fen, last, lastSan, arrows: [] as BoardArrow[], highlights: [] as string[], mode: "quiz" as const, badge: null };
+        }
+        const { fen, last, lastSan } = playUci(root, [quiz.attempt.uci]);
+        const arrows: BoardArrow[] = !quiz.solved && reply ? [{ from: reply.slice(0, 2), to: reply.slice(2, 4), color: "red" }] : [];
+        const st = CLASS_STYLE[quiz.attempt.classification];
+        return { fen, last, lastSan, arrows, highlights: [] as string[], mode: "quiz" as const,
+          badge: last ? { square: last.to, symbol: st.symbol, color: st.color } : null };
+      }
+      const prev = moment > 1 ? game.plies[moment - 2] : null;
+      return { fen: root, last: prev ? { from: prev.uci.slice(0, 2), to: prev.uci.slice(2, 4) } : null, lastSan: null,
+        arrows: [] as BoardArrow[], highlights: [] as string[], mode: "quiz" as const, badge: null };
+    }
     if (demo && moment) {
       const line = lines.find((l) => l.label === demo.line);
       const root = game.plies[moment - 1].fenBefore;
-      const { fen, last } = playUci(root, line?.uci.slice(0, demo.plies) ?? []);
-      return { fen, last, arrows: demo.arrows, highlights: demo.highlights, demo: true };
+      const { fen, last, lastSan } = playUci(root, line?.uci.slice(0, demo.plies) ?? []);
+      return { fen, last, lastSan, arrows: demo.arrows, highlights: demo.highlights, mode: "demo" as const, badge: null };
     }
     const fen = idx === 0 ? game.plies[0]?.fenBefore ?? "start" : game.plies[idx - 1].fenAfter;
     const p = idx > 0 ? game.plies[idx - 1] : null;
@@ -172,54 +277,146 @@ export default function ReviewClient({ username, id }: { username: string; id: s
       arrows.push({ from: a.uci.slice(0, 2), to: a.uci.slice(2, 4), color: "red" });
       arrows.push({ from: a.bestUci.slice(0, 2), to: a.bestUci.slice(2, 4), color: "green" });
     }
-    return { fen, last: p ? { from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) } : null, arrows, highlights: [] as string[], demo: false };
-  }, [game, idx, demo, moment, lines, analysis]);
+    const pa = idx > 0 ? analysis?.plies[idx - 1] : undefined;
+    let badge: BoardBadge | null = null;
+    if (p && pa && pa.classification !== "good") {
+      const st = CLASS_STYLE[pa.classification];
+      badge = { square: p.uci.slice(2, 4), symbol: st.symbol, color: st.color };
+    }
+    return { fen, last: p ? { from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) } : null, lastSan: p?.san ?? null,
+      arrows, highlights: [] as string[], mode: "game" as const, badge };
+  }, [game, idx, demo, moment, lines, analysis, quizActive, quiz]);
+
+  const tactics = useMemo(() => (view ? tacticsShown(view.fen, view.last, view.lastSan) : []), [view]);
+
+  // ---- sounds: one per forward step, plus a chime when a tactic appears ----
+  const prevView = useRef<{ mode: string; key: string; step: number } | null>(null);
+  useEffect(() => {
+    if (!view) return;
+    const key = view.mode === "demo" ? `demo:${demo?.line}` : view.mode;
+    const step = view.mode === "demo" ? demo?.plies ?? 0 : view.mode === "game" ? idx : -1;
+    const prev = prevView.current;
+    prevView.current = { mode: view.mode, key, step };
+    if (!prev || prev.key !== key || step !== prev.step + 1 || !view.lastSan) return;
+    playSound(soundForSan(view.lastSan));
+    if (tactics.length) setTimeout(() => playSound("tactic"), 300);
+  }, [view, demo?.line, demo?.plies, idx, tactics.length]);
 
   const currentEval = analysis ? (idx === 0 ? analysis.plies[0]?.evalBefore : analysis.plies[idx - 1]?.evalAfter) : undefined;
 
+  const counts = useMemo(() => {
+    const out = { w: {} as Record<string, number>, b: {} as Record<string, number> };
+    for (const p of analysis?.plies ?? []) out[p.color][p.classification] = (out[p.color][p.classification] ?? 0) + 1;
+    return out;
+  }, [analysis]);
+
   if (error) return <div className="p-8 text-red-400">{error}</div>;
-  if (!game || !view) return <div className="p-8 text-zinc-400">Loading game…</div>;
+  if (!game || !view) return <div className="p-8 text-zinc-400 animate-pulse">Loading game…</div>;
 
   const me = game.userColor === "b" ? game.black : game.white;
   const opp = game.userColor === "b" ? game.white : game.black;
   const mineMoments = analysis?.keyMoments ?? [];
   const a = moment ? analysis?.plies[moment - 1] : null;
   const movePly = moment ? game.plies[moment - 1] : null;
+  const momentIdx = moment ? mineMoments.indexOf(moment) : -1;
+  const demoLine = demo ? lineOf(demo.line) : undefined;
+  const loser = game.white.result === "win" ? game.black : game.white;
+  const resultText = game.userResult === "draw" ? "Draw" : game.userResult === "win" ? "You won" : game.userResult === "loss" ? "You lost" : "";
+  const reason = END_REASON[game.userResult === "draw" ? game.white.result : loser.result] ?? "";
+
+  const setQuizPref = (v: boolean) => {
+    setQuizFirst(v);
+    window.localStorage.setItem("blindspot-quiz-first", v ? "1" : "0");
+    if (!v && quiz) setQuiz({ ...quiz, status: "done" });
+  };
 
   return (
-    <div className="max-w-[1400px] mx-auto p-4 grid gap-4 lg:grid-cols-[minmax(320px,640px)_1fr]">
+    <div className="w-full max-w-[1400px] mx-auto p-4 grid gap-6 lg:grid-cols-[minmax(320px,620px)_1fr]">
       {/* ---------- left: board ---------- */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">
           <Link href={`/player/${username}`} className="text-sky-400 hover:underline">← {username}</Link>
-          <span className="text-zinc-400 truncate ml-2">{game.opening} · {game.timeControl}</span>
-        </div>
-        <PlayerRow name={opp.username} rating={opp.rating} clock={clockAt(game, idx, game.userColor === "b" ? "w" : "b")} />
-        <div className="flex gap-2">
-          <EvalBar whitePct={whiteWin(currentEval)} label={evalLabel(currentEval)} orientation={orientation} />
-          <div className="flex-1 relative">
-            <Board fen={view.fen} orientation={orientation} arrows={view.arrows} highlights={view.highlights} lastMove={view.last}
-              lastMoveColor={view.demo ? "rgba(56, 189, 248, 0.45)" : undefined} />
-            {view.demo && (
-              <div className="absolute top-2 left-2 right-2 flex justify-between items-center bg-sky-950/90 text-sky-100 text-xs rounded px-2 py-1">
-                <span>Exploring: {LINE_TITLE[demo!.line]} · {demo!.plies === 0 ? "start position" : `move ${demo!.plies}/${lines.find((l) => l.label === demo!.line)?.san.length}`}</span>
-                <button className="underline" onClick={() => { stopAnim(); setDemo(null); }}>back to game</button>
-              </div>
-            )}
+          <div className="flex items-center gap-3">
+            <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); if (!m) playSound("move"); }}
+              className="text-zinc-400 hover:text-zinc-100" title={muted ? "Sound off" : "Sound on"}>{muted ? "🔇" : "🔊"}</button>
+            <a href={game.url} target="_blank" rel="noreferrer" className="text-zinc-500 hover:text-zinc-300">chess.com ↗</a>
           </div>
         </div>
-        <PlayerRow name={me.username} rating={me.rating} clock={clockAt(game, idx, game.userColor ?? "w")} you />
-        <div className="flex gap-2 justify-center">
-          {[["⏮", 0], ["◀", idx - 1], ["▶", idx + 1], ["⏭", n]].map(([label, target]) => (
-            <button key={label as string} className="px-4 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700"
-              onClick={() => { stopAnim(); setDemo(null); setIdx(Math.max(0, Math.min(n, target as number))); }}>{label}</button>
-          ))}
+
+        {view.mode === "quiz" && quiz && (
+          <div className={`rounded-md text-sm font-semibold px-3 py-1.5 text-center shadow-lg shadow-black/30 transition-colors ${quiz.status === "tried" ? (quiz.solved ? "bg-emerald-500 text-zinc-950" : "bg-red-500 text-white") : "bg-amber-400 text-zinc-950"}`}>
+            {quiz.status === "tried" && quiz.attempt
+              ? quiz.solved ? `${quiz.attempt.san}: nice find!` : quiz.showReply && quiz.attempt.reply?.san ? `${quiz.attempt.san}? ${quiz.attempt.reply.san}! That's the problem.` : `${quiz.attempt.san}? Watch the reply…`
+              : quiz.status === "checking" ? "Checking your move…"
+              : `Your move first: find a better move than ${movePly?.san} (${game.plies[(moment ?? 1) - 1].color === "w" ? "White" : "Black"} to move)`}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <EvalBar whitePct={whiteWin(currentEval)} label={evalLabel(currentEval)} orientation={orientation} />
+          <div className="flex-1 relative min-w-0">
+            <Board
+              fen={view.fen}
+              orientation={orientation}
+              arrows={view.arrows}
+              highlights={view.highlights}
+              lastMove={view.last}
+              lastMoveColor={view.mode === "demo" ? "rgba(56, 189, 248, 0.42)" : view.mode === "quiz" && quiz?.attempt ? "rgba(168, 85, 247, 0.4)" : undefined}
+              tactics={tactics}
+              badge={view.badge}
+              onMove={quiz?.status === "asking" ? tryMove : undefined}
+              topLabel={<PlayerRow name={opp.username} rating={opp.rating} clock={clockAt(game, idx, game.userColor === "b" ? "w" : "b")} />}
+              bottomLabel={<PlayerRow name={me.username} rating={me.rating} clock={clockAt(game, idx, game.userColor ?? "w")} you />}
+            />
+          </div>
         </div>
-        {analysis && <EvalGraph plies={analysis.plies} current={idx} onSelect={(i) => { setDemo(null); setIdx(i); }} focus={game.userColor} />}
+
+        {/* scrubber for the demo line, or game controls */}
+        {view.mode === "demo" && demo && demoLine ? (
+          <div className="rounded-lg border border-sky-900/70 bg-sky-950/40 p-2.5 space-y-2 animate-[fadeUp_250ms_ease-out_both]">
+            <div className="flex items-center gap-2 text-xs">
+              <span className={`px-2 py-0.5 rounded font-semibold ${demo.line === "played" ? "bg-red-900/60 text-red-200" : "bg-emerald-900/60 text-emerald-200"}`}>{LINE_TITLE[demo.line]}</span>
+              <span className="text-sky-200/80">{demo.plies === 0 ? "before the move" : `move ${demo.plies} of ${demoLine.san.length}: ${demoLine.san[demo.plies - 1]}`}</span>
+              <button className="ml-auto text-sky-300 hover:text-white" onClick={() => { stopAnim(); setDemo(null); }}>✕ back to game</button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={() => scrubTo(Math.max(0, demo.plies - 1))} className="w-8 h-8 rounded bg-zinc-800 hover:bg-zinc-700">◀</button>
+              <button onClick={togglePlay} className="w-8 h-8 rounded bg-sky-600 hover:bg-sky-500">{playing ? "❚❚" : "▶"}</button>
+              <button onClick={() => scrubTo(Math.min(demoLine.uci.length, demo.plies + 1))} className="w-8 h-8 rounded bg-zinc-800 hover:bg-zinc-700">▶︎|</button>
+              <input type="range" className="scrubber flex-1" min={0} max={demoLine.uci.length} step={1} value={demo.plies}
+                onChange={(e) => scrubTo(Number(e.target.value))} aria-label="Scrub through the line" />
+            </div>
+            <div className="flex flex-wrap gap-1 text-xs">
+              <button onClick={() => scrubTo(0)} className={`px-1.5 rounded ${demo.plies === 0 ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>start</button>
+              {demoLine.san.map((m, i) => (
+                <button key={i} onClick={() => scrubTo(i + 1)} className={`px-1.5 rounded font-mono ${demo.plies === i + 1 ? "bg-sky-600" : i < demo.plies ? "bg-zinc-700" : "bg-zinc-800 hover:bg-zinc-700"}`}>{m}</button>
+              ))}
+            </div>
+            {demo.caption && <p className="text-sm text-sky-100">{demo.caption}</p>}
+          </div>
+        ) : (
+          <div className="flex gap-2 justify-center">
+            {([["⏮", 0], ["◀", idx - 1], ["▶", idx + 1], ["⏭", n]] as const).map(([label, target]) => (
+              <button key={label} className="px-5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40" disabled={view.mode === "quiz"}
+                onClick={() => { stopAnim(); setIdx(Math.max(0, Math.min(n, target))); }}>{label}</button>
+            ))}
+          </div>
+        )}
+
+        {tactics.length > 0 && (
+          <div className="space-y-1 animate-[fadeUp_250ms_ease-out_both]">
+            {tactics.map((t, i) => (
+              <p key={i} className="text-xs rounded px-2 py-1 bg-zinc-900 border-l-2" style={{ borderColor: t.kind === "pin" ? "#a855f7" : t.kind === "skewer" ? "#ec4899" : "#f97316" }}>
+                <b className="uppercase mr-1">{t.kind}</b>{t.text}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {analysis && <EvalGraph plies={analysis.plies} current={idx} onSelect={(i) => { stopAnim(); setDemo(null); setIdx(i); }} focus={game.userColor} />}
         {progress && (
           <div className="text-sm text-zinc-300">
             Stockfish is analyzing… {progress.done}/{progress.total} positions
-            <div className="h-1.5 bg-zinc-800 rounded mt-1"><div className="h-full bg-sky-500 rounded" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+            <div className="h-1.5 bg-zinc-800 rounded mt-1"><div className="h-full bg-sky-500 rounded transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
           </div>
         )}
         {game.userColor && (
@@ -232,20 +429,50 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
       {/* ---------- right: coach ---------- */}
       <div className="space-y-4 min-w-0">
-        {analysis && (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-zinc-400">Accuracy</span>
-            <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-900 font-semibold">White {analysis.accuracy.w}</span>
-            <span className="px-2 py-0.5 rounded bg-zinc-700 font-semibold">Black {analysis.accuracy.b}</span>
-            <label className="ml-auto flex items-center gap-2 text-zinc-400">
-              <input type="checkbox" checked={useAI} onChange={(e) => { setUseAI(e.target.checked); if (moment) coach(moment, e.target.checked); }} /> AI coach
-            </label>
+        <header className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h1 className={`text-xl font-bold ${game.userResult === "win" ? "text-emerald-400" : game.userResult === "loss" ? "text-red-400" : "text-zinc-200"}`}>{resultText} {reason}</h1>
+            <span className="text-sm text-zinc-400">{game.opening}</span>
           </div>
-        )}
+          <div className="text-xs text-zinc-500">{game.timeClass} {game.timeControl} · {new Date(game.endTime * 1000).toLocaleDateString()} · {Math.ceil(n / 2)} moves</div>
+          {analysis && (
+            <div className="grid grid-cols-2 gap-3">
+              {(["w", "b"] as const).map((c) => {
+                const pl = c === "w" ? game.white : game.black;
+                return (
+                  <div key={c} className={`rounded-md p-2.5 ${c === game.userColor ? "bg-zinc-800/80 ring-1 ring-sky-700/60" : "bg-zinc-800/40"}`}>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm truncate">{c === "w" ? "♔" : "♚"} {pl.username}</span>
+                      <span className="text-lg font-bold">{analysis.accuracy[c]}<span className="text-xs text-zinc-500 font-normal ml-0.5">acc</span></span>
+                    </div>
+                    <div className="flex gap-2 mt-1 text-xs">
+                      {(["blunder", "mistake", "inaccuracy"] as const).map((k) => (
+                        <span key={k} style={{ color: CLASS_STYLE[k].color }} title={CLASS_STYLE[k].label}>{counts[c][k] ?? 0} {CLASS_STYLE[k].symbol}</span>
+                      ))}
+                      <span className="text-emerald-400" title="Best moves">{counts[c].best ?? 0} ★</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-4 text-sm text-zinc-400">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={useAI} onChange={(e) => { setUseAI(e.target.checked); if (moment) coach(moment, e.target.checked, false); }} /> AI coach</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={quizFirst} onChange={(e) => setQuizPref(e.target.checked)} /> Quiz me first</label>
+          </div>
+        </header>
 
         {analysis && (
           <section>
-            <h2 className="text-xs uppercase tracking-wide text-zinc-500 mb-2">Your key moments ({mineMoments.length})</h2>
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-xs uppercase tracking-wide text-zinc-500">Your key moments ({mineMoments.length})</h2>
+              {mineMoments.length > 1 && momentIdx >= 0 && (
+                <div className="flex gap-1 text-sm">
+                  <button disabled={momentIdx <= 0} onClick={() => coach(mineMoments[momentIdx - 1])} className="px-2 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30">‹ prev</button>
+                  <button disabled={momentIdx >= mineMoments.length - 1} onClick={() => coach(mineMoments[momentIdx + 1])} className="px-2 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30">next ›</button>
+                </div>
+              )}
+            </div>
             {mineMoments.length === 0 && <p className="text-sm text-zinc-400">No inaccuracies or worse. Clean game!</p>}
             <div className="flex flex-wrap gap-2">
               {mineMoments.map((p) => {
@@ -254,7 +481,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                 const st = CLASS_STYLE[pa.classification];
                 return (
                   <button key={p} onClick={() => coach(p)}
-                    className={`px-2.5 py-1 rounded text-sm border ${moment === p ? "bg-zinc-700 border-zinc-500" : "bg-zinc-900 border-zinc-800 hover:border-zinc-600"}`}>
+                    className={`px-2.5 py-1 rounded text-sm border transition-colors ${moment === p ? "bg-zinc-700 border-zinc-500" : "bg-zinc-900 border-zinc-800 hover:border-zinc-600"}`}>
                     <span style={{ color: st.color }} className="font-bold mr-1">{st.symbol}</span>
                     {gp.moveNumber}{gp.color === "w" ? "." : "…"} {gp.san}
                     <span className="text-zinc-500 ml-1">−{Math.round(pa.winLoss)}%</span>
@@ -266,84 +493,133 @@ export default function ReviewClient({ username, id }: { username: string; id: s
         )}
 
         {moment && a && movePly && (
-          <section className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
+          <section ref={coachRef} className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 className="text-lg font-semibold">
                 {movePly.moveNumber}{movePly.color === "w" ? "." : "…"} {movePly.san}
                 <span className="ml-2 text-sm" style={{ color: CLASS_STYLE[a.classification].color }}>{CLASS_STYLE[a.classification].label}</span>
               </h2>
-              {!a.isBest && <span className="text-sm text-zinc-400">Best was <b className="text-emerald-400">{a.bestSan}</b></span>}
+              {!quizActive && !a.isBest && <span className="text-sm text-zinc-400">Best was <b className="text-emerald-400">{a.bestSan}</b></span>}
               <span className="text-sm text-zinc-500">win chance −{a.winLoss}% · {movePly.timeSpent ?? "?"}s spent</span>
             </div>
 
-            {explaining && <p className="text-sm text-zinc-400 animate-pulse">{useAI ? "Your coach is looking at the position…" : "Building explanation…"}</p>}
+            {quizActive && quiz && (
+              <QuizCard quiz={quiz} played={movePly.san} onRetry={retry} onReveal={reveal} />
+            )}
 
-            {expl && (
+            {!quizActive && (
               <>
-                <p className="text-base font-medium text-zinc-100">{expl.headline}</p>
-                <Field title="What went wrong" text={expl.whatWentWrong} />
-                <Field title={`Why ${a.bestSan} is better`} text={expl.whyBestIsBetter} />
-                <Field title="The idea" text={expl.theIdea} />
-                <Field title="Take this with you" text={expl.lesson} accent />
-                {expl.personalNote && <Field title="Your pattern" text={expl.personalNote} personal />}
+                {quiz?.attempt && (
+                  <p className={`text-sm rounded px-3 py-2 ${quiz.solved ? "bg-emerald-950/60 text-emerald-200" : "bg-zinc-800 text-zinc-300"}`}>
+                    {quiz.solved ? `✓ You found ${quiz.attempt.san}${quiz.attempt.isBest ? ", the engine's top move" : ", a strong move"}.` : `You tried ${quiz.attempt.san}. Here's what the engine prefers.`}
+                  </p>
+                )}
+                {explaining && <p className="text-sm text-zinc-400 animate-pulse">{useAI ? "Your coach is looking at the position…" : "Building explanation…"}</p>}
+                {expl && (
+                  <div className="space-y-4 animate-[fadeUp_350ms_ease-out_both]">
+                    <p className="text-base font-medium text-zinc-100">{expl.headline}</p>
+                    <Field title="What went wrong" text={expl.whatWentWrong} />
+                    <Field title={`Why ${a.bestSan} is better`} text={expl.whyBestIsBetter} />
+                    <Field title="The idea" text={expl.theIdea} />
+                    <Field title="Take this with you" text={expl.lesson} accent />
+                    {expl.personalNote && <Field title="Your pattern" text={expl.personalNote} personal />}
 
-                {expl.demo.length > 0 && (
-                  <div className="space-y-2">
-                    <h3 className="text-xs uppercase tracking-wide text-zinc-500">Walk me through it</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {expl.demo.map((s, i) => (
-                        <button key={i} onClick={() => runStep(i)}
-                          className={`px-3 py-1 rounded text-sm ${demo?.step === i ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>
-                          {i + 1}. {s.line === "played" ? (s.plies <= 1 ? "Your move" : "What happens") : s.plies === 0 ? "The better move" : "Why it works"}
-                        </button>
+                    {expl.demo.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-xs uppercase tracking-wide text-zinc-500">Walk me through it</h3>
+                        <div className="flex flex-wrap gap-2">
+                          {expl.demo.map((s, i) => (
+                            <button key={i} onClick={() => runStep(i)}
+                              className={`px-3 py-1 rounded text-sm transition-colors ${demo?.step === i ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>
+                              {i + 1}. {s.line === "played" ? (s.plies <= 1 ? "Your move" : "What happens") : s.plies === 0 ? "The better move" : "Why it works"}
+                            </button>
+                          ))}
+                          {demo?.step !== null && demo?.step !== undefined && demo.step < expl.demo.length - 1 && !playing && (
+                            <button onClick={() => runStep(demo.step! + 1)} className="px-3 py-1 rounded text-sm bg-sky-700 hover:bg-sky-600">Next step →</button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {lines.map((l) => (
+                        <div key={l.label} className={`rounded border p-3 text-sm ${l.label === "played" ? "border-red-900/70" : "border-emerald-900/70"}`}>
+                          <div className="flex justify-between mb-1">
+                            <button className="font-semibold hover:underline" onClick={() => scrubTo(0, l.label)}>{LINE_TITLE[l.label]}</button>
+                            <span className="text-zinc-400">{l.mate !== null ? `M${Math.abs(l.mate)}${l.mate > 0 ? "" : " against"}` : l.evalCp !== null ? `${l.evalCp > 0 ? "+" : ""}${(l.evalCp / 100).toFixed(1)}` : ""}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 mb-2">
+                            {l.san.map((m, i) => (
+                              <button key={i} onClick={() => scrubTo(i + 1, l.label)}
+                                className={`px-1.5 rounded font-mono ${demo?.line === l.label && demo.plies === i + 1 ? "bg-sky-700" : "bg-zinc-800 hover:bg-zinc-700"}`}>{m}</button>
+                            ))}
+                          </div>
+                          <ul className="text-xs text-zinc-400 space-y-0.5 list-disc pl-4">
+                            {l.notes.filter((x) => !/captures|gives check|^After .*: /.test(x)).map((x, i) => <li key={i}>{x}</li>)}
+                          </ul>
+                        </div>
                       ))}
                     </div>
-                    {demo?.caption && <p className="text-sm text-sky-100 bg-sky-950/60 rounded p-2">{demo.caption}</p>}
-                  </div>
-                )}
 
-                <div className="grid sm:grid-cols-2 gap-3">
-                  {lines.map((l) => (
-                    <div key={l.label} className={`rounded border p-3 text-sm ${l.label === "played" ? "border-red-900/70" : "border-emerald-900/70"}`}>
-                      <div className="flex justify-between mb-1">
-                        <span className="font-semibold">{LINE_TITLE[l.label]}</span>
-                        <span className="text-zinc-400">{l.mate !== null ? `M${Math.abs(l.mate)}${l.mate > 0 ? "" : " against"}` : l.evalCp !== null ? `${l.evalCp > 0 ? "+" : ""}${(l.evalCp / 100).toFixed(1)}` : ""}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1 mb-2">
-                        {l.san.map((m, i) => (
-                          <button key={i} onClick={() => playLine({ line: l.label, arrows: [], highlights: [], caption: null, step: null }, i + 1, false)}
-                            className={`px-1.5 rounded ${demo?.line === l.label && demo.plies === i + 1 ? "bg-sky-700" : "bg-zinc-800 hover:bg-zinc-700"}`}>{m}</button>
-                        ))}
-                      </div>
-                      <ul className="text-xs text-zinc-400 space-y-0.5 list-disc pl-4">
-                        {l.notes.filter((x) => !/captures|gives check/.test(x)).map((x, i) => <li key={i}>{x}</li>)}
-                      </ul>
+                    <div className="flex flex-wrap gap-1.5">
+                      {expl.tags.map((t) => <span key={t} className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300">{TAG_LABEL[t] ?? t}</span>)}
                     </div>
-                  ))}
-                </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {expl.tags.map((t) => <span key={t} className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300">{TAG_LABEL[t] ?? t}</span>)}
-                </div>
-
-                <p className="text-xs text-zinc-500">
-                  {expl.source !== "rules"
-                    ? `Explained by ${expl.source === "gemini" ? "Gemini" : expl.source === "ollama" ? "a local model on your Mac" : "Claude"} (${expl.model ?? "AI"}). Moves and evaluations come from Stockfish; position facts are computed by code.`
-                    : "Rules-based explanation (no AI), built only from Stockfish lines and computed facts."}
-                  {aiError && useAI && <span className="block text-amber-400/80 mt-1">AI coach unavailable: {aiError}</span>}
-                </p>
-                {expl.unverifiedMoves.length > 0 && (
-                  <p className="text-xs text-amber-400">⚠ The explanation mentions {expl.unverifiedMoves.join(", ")}, which do not appear in the engine lines. Treat those parts with caution.</p>
+                    <p className="text-xs text-zinc-500">
+                      {expl.source !== "rules"
+                        ? `Explained by ${expl.source === "gemini" ? "Gemini" : expl.source === "ollama" ? "a local model on your Mac" : "Claude"} (${expl.model ?? "AI"}). Moves and evaluations come from Stockfish; position facts are computed by code.`
+                        : "Rules-based explanation (no AI), built only from Stockfish lines and computed facts."}
+                      {aiError && useAI && <span className="block text-amber-400/80 mt-1">AI coach unavailable: {aiError}</span>}
+                    </p>
+                    {expl.unverifiedMoves.length > 0 && (
+                      <p className="text-xs text-amber-400">⚠ The explanation mentions {expl.unverifiedMoves.join(", ")}, which do not appear in the engine lines. Treat those parts with caution.</p>
+                    )}
+                  </div>
                 )}
               </>
             )}
           </section>
         )}
 
-        {analysis && <MoveList game={game} analysis={analysis} idx={idx} onPick={(p) => { setDemo(null); setIdx(p); }} onCoach={(p) => coach(p)} />}
+        {analysis && <MoveList game={game} analysis={analysis} idx={view.mode === "game" ? idx : -1} onPick={(p) => { stopAnim(); setDemo(null); setQuiz(null); setIdx(p); }} onCoach={(p) => coach(p)} />}
         {analysis && (
           <button className="text-xs text-zinc-500 underline" onClick={() => runAnalysis(true)}>Re-run engine analysis</button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function QuizCard({ quiz, played, onRetry, onReveal }: { quiz: Quiz; played: string; onRetry: () => void; onReveal: () => void }) {
+  const at = quiz.attempt;
+  return (
+    <div className="space-y-3 animate-[fadeUp_300ms_ease-out_both]">
+      {quiz.status === "asking" && (
+        <div className="rounded-lg bg-amber-400/10 border border-amber-400/40 p-3">
+          <p className="font-semibold text-amber-200">Your move first</p>
+          <p className="text-sm text-zinc-300 mt-1">
+            You played <b>{played}</b> here and it cost you. Before the coach explains, find a better move: click or drag a piece on the board.
+            {quiz.tries > 0 && " Take another look at what your opponent is threatening."}
+          </p>
+        </div>
+      )}
+      {quiz.status === "checking" && <p className="text-sm text-zinc-400 animate-pulse">Stockfish is checking your move…</p>}
+      {quiz.status === "tried" && at && (
+        <div className={`rounded-lg p-3 border ${quiz.solved ? "bg-emerald-950/50 border-emerald-700/60" : "bg-red-950/40 border-red-800/60"} ${quiz.solved ? "" : "animate-[shake_380ms_ease-in-out]"}`}>
+          {quiz.solved ? (
+            <p className="text-emerald-200"><b>{at.isBest ? "Spot on!" : "Good find!"}</b> {at.san} {at.isBest ? "is exactly what the engine plays." : `holds the position (only −${at.winLoss}% win chance).`}</p>
+          ) : at.isPlayed ? (
+            <p className="text-red-200"><b>That&apos;s the game move.</b> Look at what your opponent can do after it{at.reply?.san ? `: ${at.reply.san}` : ""}.</p>
+          ) : (
+            <p className="text-red-200"><b>{at.san} is {/^[aeiou]/i.test(CLASS_STYLE[at.classification].label) ? "an" : "a"} {CLASS_STYLE[at.classification].label.toLowerCase()}</b> (−{at.winLoss}% win chance).{at.reply?.san ? ` Your opponent answers ${at.reply.san}.` : ""}</p>
+          )}
+        </div>
+      )}
+      <div className="flex gap-2">
+        {quiz.status === "tried" && !quiz.solved && <button onClick={onRetry} className="px-3 py-1.5 rounded bg-amber-500 text-zinc-950 font-semibold hover:bg-amber-400">Try again</button>}
+        <button onClick={onReveal} className={`px-3 py-1.5 rounded ${quiz.solved ? "bg-emerald-600 hover:bg-emerald-500 font-semibold" : "bg-zinc-800 hover:bg-zinc-700"}`}>
+          {quiz.solved ? "See the explanation →" : quiz.tries >= 2 ? "Show me the answer" : "Skip, just explain it"}
+        </button>
       </div>
     </div>
   );
@@ -356,9 +632,9 @@ function clockAt(game: Game, idx: number, color: "w" | "b"): number | null {
 
 function PlayerRow({ name, rating, clock, you }: { name: string; rating: number; clock: number | null; you?: boolean }) {
   return (
-    <div className="flex justify-between items-center text-sm">
-      <span className={you ? "font-semibold" : ""}>{name} <span className="text-zinc-500">({rating})</span>{you && <span className="ml-1 text-xs text-sky-400">you</span>}</span>
-      {clock !== null && <span className="font-mono bg-zinc-800 px-2 rounded">{fmtClock(clock)}</span>}
+    <div className="flex items-center gap-2">
+      <span className={`truncate ${you ? "font-semibold" : ""}`}>{name} <span className="text-zinc-500">({rating})</span>{you && <span className="ml-1 text-xs text-sky-400">you</span>}</span>
+      {clock !== null && <span className="font-mono text-xs bg-zinc-800 px-1.5 py-0.5 rounded">{fmtClock(clock)}</span>}
     </div>
   );
 }
@@ -373,12 +649,18 @@ function Field({ title, text, accent, personal }: { title: string; text: string;
 }
 
 function MoveList({ game, analysis, idx, onPick, onCoach }: { game: Game; analysis: GameAnalysis; idx: number; onPick: (ply: number) => void; onCoach: (ply: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>(`[data-ply="${idx}"]`);
+    const box = ref.current;
+    if (el && box) box.scrollTo({ top: el.offsetTop - box.clientHeight / 2, behavior: "smooth" });
+  }, [idx]);
   const rows = [];
   for (let i = 0; i < game.plies.length; i += 2) rows.push([game.plies[i], game.plies[i + 1]]);
   return (
     <section>
       <h2 className="text-xs uppercase tracking-wide text-zinc-500 mb-2">Moves</h2>
-      <div className="grid grid-cols-[2.5rem_1fr_1fr] text-sm max-h-72 overflow-y-auto rounded border border-zinc-800">
+      <div ref={ref} className="relative grid grid-cols-[2.5rem_1fr_1fr] text-sm max-h-72 overflow-y-auto rounded border border-zinc-800">
         {rows.map(([w, b]) => (
           <div key={w.ply} className="contents">
             <span className="text-zinc-500 px-2 py-0.5">{w.moveNumber}.</span>
@@ -388,7 +670,7 @@ function MoveList({ game, analysis, idx, onPick, onCoach }: { game: Game; analys
               const st = CLASS_STYLE[a.classification];
               const bad = ["inaccuracy", "mistake", "blunder"].includes(a.classification);
               return (
-                <button key={p.ply} onClick={() => (bad && p.color === game.userColor ? onCoach(p.ply) : onPick(p.ply))}
+                <button key={p.ply} data-ply={p.ply} onClick={() => (bad && p.color === game.userColor ? onCoach(p.ply) : onPick(p.ply))}
                   className={`text-left px-2 py-0.5 hover:bg-zinc-800 ${idx === p.ply ? "bg-zinc-700" : ""}`}>
                   {p.san}
                   {bad || a.classification === "best" ? <span className="ml-1 text-xs font-bold" style={{ color: st.color }}>{st.symbol}</span> : null}

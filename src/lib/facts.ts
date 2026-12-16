@@ -241,13 +241,23 @@ RAYS.q = [...RAYS.b, ...RAYS.r];
 
 const article = (piece: string) => `the ${NAME[piece]}`;
 
+/** A tactic on the board, with the squares a UI needs to draw it. */
+export interface Tactic {
+  kind: "pin" | "skewer" | "fork";
+  by: Color; // side that created it
+  attacker: string; // square of the attacking piece
+  squares: string[]; // pin/skewer: [front, back]; fork: the targets
+  text: string;
+}
+
 /** Pins and skewers by the slider on `from` (bishop, rook or queen). */
-export function lineTactics(chess: Chess, from: Square): string[] {
+export function lineTactics(chess: Chess, from: Square): Tactic[] {
   const attacker = chess.get(from);
   if (!attacker || !RAYS[attacker.type]) return [];
-  const notes: string[] = [];
-  const who = sideName(attacker.color as Color);
-  const victim = sideName(other(attacker.color as Color));
+  const out: Tactic[] = [];
+  const by = attacker.color as Color;
+  const who = sideName(by);
+  const victim = sideName(other(by));
   for (const [df, dr] of RAYS[attacker.type]) {
     const hits: { square: Square; type: string; color: string }[] = [];
     let f = fileOf(from) + df;
@@ -261,15 +271,16 @@ export function lineTactics(chess: Chess, from: Square): string[] {
     if (hits.length < 2) continue;
     const [front, back] = hits;
     if (front.color === attacker.color || back.color === attacker.color) continue;
+    const base = { by, attacker: from, squares: [front.square, back.square] };
     if (back.type === "k") {
-      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to the king on ${back.square}: the ${NAME[front.type]} cannot legally move off that line`);
+      out.push({ ...base, kind: "pin", text: `${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to the king on ${back.square}: the ${NAME[front.type]} cannot legally move off that line` });
     } else if (front.type === "k" || (VALUE[front.type] > VALUE[back.type] && VALUE[back.type] >= 3)) {
-      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} skewers ${victim}'s ${NAME[front.type]} on ${front.square}: when it moves, ${article(back.type)} on ${back.square} behind it can be taken`);
+      out.push({ ...base, kind: "skewer", text: `${who}'s ${NAME[attacker.type]} on ${from} skewers ${victim}'s ${NAME[front.type]} on ${front.square}: when it moves, ${article(back.type)} on ${back.square} behind it can be taken` });
     } else if (VALUE[front.type] < VALUE[back.type] && VALUE[attacker.type] < VALUE[back.type]) {
-      notes.push(`${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to ${article(back.type)} on ${back.square}: if it moves, ${article(back.type)} is exposed`);
+      out.push({ ...base, kind: "pin", text: `${who}'s ${NAME[attacker.type]} on ${from} pins ${victim}'s ${NAME[front.type]} on ${front.square} to ${article(back.type)} on ${back.square}: if it moves, ${article(back.type)} is exposed` });
     }
   }
-  return notes;
+  return out;
 }
 
 /** A fork: the piece on `from` attacks two or more targets worth attacking (king, more valuable, or undefended). */
@@ -284,15 +295,26 @@ export function forkTargets(chess: Chess, from: Square): PieceRef[] {
   });
 }
 
-/** Everything tactical that the move just played (the last move on `chess`) creates. */
-export function tacticsOfMove(chess: Chess, mvSan: string, to: Square): string[] {
+/** Every tactic that the piece now standing on `to` (usually the one that just moved) creates. */
+export function findTactics(chess: Chess, mvSan: string, to: Square): Tactic[] {
   const p = chess.get(to);
   if (!p) return [];
-  const notes = lineTactics(chess, to);
+  const out = lineTactics(chess, to);
   const targets = forkTargets(chess, to);
   if (targets.length >= 2)
-    notes.push(`${sideName(p.color as Color)} ${mvSan} forks ${targets.map((t) => `${article(t.piece)} on ${t.square}`).join(" and ")}: both are attacked at once`);
-  return notes;
+    out.push({
+      kind: "fork",
+      by: p.color as Color,
+      attacker: to,
+      squares: targets.map((t) => t.square),
+      text: `${sideName(p.color as Color)} ${mvSan} forks ${targets.map((t) => `${article(t.piece)} on ${t.square}`).join(" and ")}: both are attacked at once`,
+    });
+  return out;
+}
+
+/** The same, as sentences for the coach. */
+export function tacticsOfMove(chess: Chess, mvSan: string, to: Square): string[] {
+  return findTactics(chess, mvSan, to).map((t) => t.text);
 }
 
 const pawnWord = (n: number) => (Math.abs(n) === 1 ? "a pawn" : `${Math.abs(n)} pawns`);

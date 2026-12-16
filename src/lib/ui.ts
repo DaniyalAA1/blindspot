@@ -1,5 +1,6 @@
 // Client-safe helpers shared by UI components.
-import { Chess } from "chess.js";
+import { Chess, type Square } from "chess.js";
+import { findTactics, type Tactic } from "./facts";
 import type { Classification, PositionEval } from "./types";
 
 export const CLASS_STYLE: Record<Classification, { color: string; label: string; symbol: string }> = {
@@ -20,18 +21,29 @@ export const ARROW_COLOR: Record<string, string> = {
   yellow: "rgba(234, 179, 8, 0.9)",
 };
 
-export function playUci(fen: string, uci: string[]): { fen: string; last: { from: string; to: string } | null } {
+export function playUci(fen: string, uci: string[]): { fen: string; last: { from: string; to: string } | null; lastSan: string | null } {
   const chess = new Chess(fen);
   let last: { from: string; to: string } | null = null;
+  let lastSan: string | null = null;
   for (const m of uci) {
     try {
-      chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
+      lastSan = chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }).san;
       last = { from: m.slice(0, 2), to: m.slice(2, 4) };
     } catch {
       break;
     }
   }
-  return { fen: chess.fen(), last };
+  return { fen: chess.fen(), last, lastSan };
+}
+
+/** Tactics created by the last move shown on the board (for drawing pins, skewers, forks). */
+export function tacticsShown(fen: string, last: { from: string; to: string } | null, lastSan: string | null): Tactic[] {
+  if (!last || !lastSan) return [];
+  try {
+    return findTactics(new Chess(fen), lastSan, last.to as Square);
+  } catch {
+    return [];
+  }
 }
 
 /** White win% for an eval (same curve the server uses). */

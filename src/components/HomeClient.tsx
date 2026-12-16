@@ -37,7 +37,7 @@ export default function HomeClient() {
   };
 
   return (
-    <main className="max-w-2xl mx-auto px-6 py-24 space-y-8">
+    <main className="w-full max-w-2xl mx-auto px-6 py-24 space-y-8">
       <div className="space-y-3">
         <h1 className="text-5xl font-bold tracking-tight">Blindspot</h1>
         <p className="text-lg text-zinc-300">

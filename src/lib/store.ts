@@ -31,23 +31,43 @@ async function writeJson(file: string, data: unknown): Promise<void> {
   await fs.rename(tmp, file);
 }
 
-export async function loadGames(username: string): Promise<Game[]> {
-  const games = (await readJson<Game[]>(path.join(userDir(username), "games.json"))) ?? [];
+// games.json can be ~100 MB for a few thousand games: parse it once and reuse it until the
+// file changes. Kept on globalThis so dev hot-reloads don't drop it.
+const gamesCache: Map<string, { mtimeMs: number; games: Game[]; byId: Map<string, Game> }> =
+  ((globalThis as { __blindspotGames?: Map<string, { mtimeMs: number; games: Game[]; byId: Map<string, Game> }> }).__blindspotGames ??= new Map());
+
+async function cachedGames(username: string) {
+  const file = path.join(userDir(username), "games.json");
+  let mtimeMs: number;
+  try {
+    mtimeMs = (await fs.stat(file)).mtimeMs;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { games: [] as Game[], byId: new Map<string, Game>() };
+    throw e;
+  }
+  const hit = gamesCache.get(safe(username));
+  if (hit && hit.mtimeMs === mtimeMs) return hit;
+  const games = (await readJson<Game[]>(file)) ?? [];
   // Re-derive opening names so stored games benefit from parser fixes without a re-import.
   for (const g of games) {
     const ecoUrl = g.source === "chesscom" ? parseHeaders(g.pgn).ECOUrl : undefined;
     if (ecoUrl) g.opening = openingFromEcoUrl(ecoUrl);
   }
-  return games;
+  const entry = { mtimeMs, games, byId: new Map(games.map((g) => [g.id, g])) };
+  gamesCache.set(safe(username), entry);
+  return entry;
 }
 
+/** All stored games. Treat the result as read-only: it is shared across requests. */
+export async function loadGames(username: string): Promise<Game[]> {
+  return (await cachedGames(username)).games;
+}
+export async function loadGame(username: string, id: string): Promise<Game | null> {
+  return (await cachedGames(username)).byId.get(id) ?? null;
+}
 export async function saveGames(username: string, games: Game[]): Promise<void> {
   games.sort((a, b) => b.endTime - a.endTime);
   await writeJson(path.join(userDir(username), "games.json"), games);
-}
-
-export async function loadGame(username: string, id: string): Promise<Game | null> {
-  return (await loadGames(username)).find((g) => g.id === id) ?? null;
 }
 
 export async function loadAnalysis(username: string, id: string): Promise<GameAnalysis | null> {
