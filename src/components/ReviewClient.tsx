@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Board, { type BoardArrow, type BoardBadge } from "./Board";
 import EvalBar from "./EvalBar";
 import EvalGraph from "./EvalGraph";
 import TimeChart from "./TimeChart";
 import type { Classification, Explanation, Game, GameAnalysis } from "@/lib/types";
-import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, playUci, readNdjson, tacticsShown, whiteWin } from "@/lib/ui";
+import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, pickNextPuzzle, playUci, readNdjson, tacticsShown, whiteWin, type PuzzleInfo } from "@/lib/ui";
 import { isMuted, playSound, setMuted, soundForSan } from "@/lib/sound";
 
 interface LineView {
@@ -29,6 +29,7 @@ interface Demo {
 }
 
 interface TryResult {
+  puzzle: PuzzleInfo | null;
   san: string;
   uci: string;
   isBest: boolean;
@@ -61,7 +62,10 @@ function readPref(key: string, fallback: boolean) {
 }
 
 export default function ReviewClient({ username, id }: { username: string; id: string }) {
-  const startPly = Number(useSearchParams().get("ply")) || null; // open a specific moment (from the trainer)
+  const params = useSearchParams();
+  const startPly = Number(params.get("ply")) || null; // open a specific moment (from the trainer)
+  const training = params.get("train") === "1";
+  const router = useRouter();
   const [game, setGame] = useState<Game | null>(null);
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -169,7 +173,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     if (!moment || !quiz || quiz.status !== "asking") return false;
     const uci = from + to + (promotion ?? "");
     setQuiz({ ...quiz, status: "checking" });
-    fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, id, ply: moment, uci }) })
+    fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, id, ply: moment, uci, first: quiz.tries === 0 }) })
       .then((r) => r.json())
       .then((res: TryResult & { error?: string }) => {
         if (res.error) return setQuiz((q) => (q ? { ...q, status: "asking" } : q));
@@ -194,6 +198,14 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     setTimeout(() => coachRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
   };
   const quizActive = !!quiz && quiz.status !== "done";
+
+  /** Trainer mode: go straight to the next puzzle that is due. */
+  const nextPuzzle = async () => {
+    const list = await fetch(`/api/moments?username=${encodeURIComponent(username)}`).then((r) => r.json());
+    const next = Array.isArray(list) ? pickNextPuzzle(list, moment ? `${id}:${moment}` : undefined) : null;
+    if (next) router.push(`/review/${username}/${next.gameId}?ply=${next.ply}&train=1`);
+    else router.push(`/player/${username}`);
+  };
 
   // ---- demo playback ----
   const lineOf = (label: LineView["label"] | undefined) => lines.find((l) => l.label === label);
@@ -563,7 +575,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
             </div>
 
             {quizActive && quiz && (
-              <QuizCard quiz={quiz} played={movePly.san} onRetry={retry} onReveal={reveal} />
+              <QuizCard quiz={quiz} played={movePly.san} onRetry={retry} onReveal={reveal} onNext={training ? nextPuzzle : undefined} />
             )}
 
             {!quizActive && (
@@ -653,8 +665,9 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   );
 }
 
-function QuizCard({ quiz, played, onRetry, onReveal }: { quiz: Quiz; played: string; onRetry: () => void; onReveal: () => void }) {
+function QuizCard({ quiz, played, onRetry, onReveal, onNext }: { quiz: Quiz; played: string; onRetry: () => void; onReveal: () => void; onNext?: () => void }) {
   const at = quiz.attempt;
+  const days = at?.puzzle ? Math.round((at.puzzle.due - at.puzzle.lastSeen) / 86_400_000) : 0;
   return (
     <div className="space-y-3 animate-[fadeUp_300ms_ease-out_both]">
       {quiz.status === "asking" && (
@@ -683,7 +696,15 @@ function QuizCard({ quiz, played, onRetry, onReveal }: { quiz: Quiz; played: str
         <button onClick={onReveal} className={`px-3 py-1.5 rounded ${quiz.solved ? "bg-emerald-600 hover:bg-emerald-500 font-semibold" : "bg-zinc-800 hover:bg-zinc-700"}`}>
           {quiz.solved ? "See the explanation →" : quiz.tries >= 2 ? "Show me the answer" : "Skip, just explain it"}
         </button>
+        {onNext && quiz.status === "tried" && (
+          <button onClick={onNext} className="px-3 py-1.5 rounded bg-violet-600 hover:bg-violet-500 font-semibold">Next puzzle →</button>
+        )}
       </div>
+      {quiz.status === "tried" && at?.puzzle && (
+        <p className="text-xs text-zinc-500">
+          {quiz.solved ? `Saved to your blindspot trainer: you'll see this again in ${days} day${days === 1 ? "" : "s"}.` : "Saved to your blindspot trainer: it comes back until you solve it."}
+        </p>
+      )}
     </div>
   );
 }

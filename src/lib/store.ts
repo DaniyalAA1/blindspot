@@ -123,3 +123,37 @@ export async function listPlayers(): Promise<{ username: string; reviewed: numbe
   }
   return out.sort((a, b) => b.reviewed - a.reviewed);
 }
+
+// ---- Puzzle memory (spaced repetition for "your move first") ----
+export interface PuzzleRecord {
+  attempts: number;
+  solved: number;
+  streak: number; // consecutive solves
+  lastSeen: number; // ms
+  due: number; // ms: when to show it again
+}
+const DAY = 86_400_000;
+const INTERVALS = [1, 3, 7, 21, 60].map((d) => d * DAY);
+
+export async function loadPuzzles(username: string): Promise<Record<string, PuzzleRecord>> {
+  return (await readJson<Record<string, PuzzleRecord>>(path.join(userDir(username), "puzzles.json"))) ?? {};
+}
+
+/** Record a try at a position. A miss makes it due again now; each solve pushes it further out. */
+export async function recordPuzzle(username: string, gameId: string, ply: number, solved: boolean): Promise<PuzzleRecord> {
+  const all = await loadPuzzles(username);
+  const key = `${gameId}:${ply}`;
+  const now = Date.now();
+  const prev = all[key] ?? { attempts: 0, solved: 0, streak: 0, lastSeen: 0, due: 0 };
+  const streak = solved ? prev.streak + 1 : 0;
+  const rec: PuzzleRecord = {
+    attempts: prev.attempts + 1,
+    solved: prev.solved + (solved ? 1 : 0),
+    streak,
+    lastSeen: now,
+    due: solved ? now + INTERVALS[Math.min(streak - 1, INTERVALS.length - 1)] : now,
+  };
+  all[key] = rec;
+  await writeJson(path.join(userDir(username), "puzzles.json"), all);
+  return rec;
+}

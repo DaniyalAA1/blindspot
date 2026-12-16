@@ -125,3 +125,19 @@ export const TAG_HINT: Record<string, string> = {
   "time-trouble": "Low on the clock, and the position paid for it.",
   positional: "A quieter, long-term mistake: plans and placement.",
 };
+
+export interface PuzzleInfo { attempts: number; solved: number; streak: number; lastSeen: number; due: number }
+
+/** Next trainer puzzle: missed ones that are due first, then new ones (most costly first), then the rest that are due. */
+export function pickNextPuzzle<T extends { gameId: string; ply: number; winLoss: number; puzzle: PuzzleInfo | null }>(
+  moments: T[], exclude?: string, now = Date.now(),
+): T | null {
+  const key = (m: T) => `${m.gameId}:${m.ply}`;
+  const pool = moments.filter((m) => key(m) !== exclude);
+  const missed = pool.filter((m) => m.puzzle && m.puzzle.streak === 0 && m.puzzle.due <= now);
+  if (missed.length) return missed.sort((a, b) => a.puzzle!.due - b.puzzle!.due)[0];
+  const fresh = pool.filter((m) => !m.puzzle);
+  if (fresh.length) return fresh.sort((a, b) => b.winLoss - a.winLoss)[0];
+  const due = pool.filter((m) => m.puzzle && m.puzzle.due <= now);
+  return due.sort((a, b) => a.puzzle!.due - b.puzzle!.due)[0] ?? null;
+}

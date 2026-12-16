@@ -1,12 +1,13 @@
 import type { NextRequest } from "next/server";
 import { bad, cleanUsername } from "@/lib/http";
-import { listAnalyzedIds, loadAnalysis, loadGame } from "@/lib/store";
+import { listAnalyzedIds, loadAnalysis, loadGame, loadPuzzles } from "@/lib/store";
 
 // Every reviewed mistake of the player, with what the trainer needs to show it as a puzzle.
 export async function GET(req: NextRequest) {
   const username = cleanUsername(req.nextUrl.searchParams.get("username"));
   if (!username) return bad("Missing username");
   const ids = await listAnalyzedIds(username);
+  const puzzles = await loadPuzzles(username);
   const out = [];
   for (const id of ids) {
     const analysis = await loadAnalysis(username, id);
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
         opening: game.opening,
         endTime: game.endTime,
         opponent: (ply.color === "w" ? game.black : game.white).username,
+        puzzle: puzzles[`${game.id}:${m.ply}`] ?? null,
       });
     }
   }

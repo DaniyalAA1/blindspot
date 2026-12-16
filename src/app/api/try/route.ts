@@ -2,7 +2,7 @@ import { Chess } from "chess.js";
 import { classify, evalWhiteWin } from "@/lib/analyze";
 import { analysePosition } from "@/lib/engine";
 import { bad, cleanUsername } from "@/lib/http";
-import { loadAnalysis, loadGame } from "@/lib/store";
+import { loadAnalysis, loadGame, recordPuzzle } from "@/lib/store";
 
 // "Your move first": judge a move the player tries at a key moment, with Stockfish.
 export async function POST(req: Request) {
@@ -33,7 +33,11 @@ export async function POST(req: Request) {
   const isBest = uci === a.bestUci;
   const classification = classify(winLoss, isBest, 2);
   const reply = after.lines[0];
+  const solved = isBest || winLoss < 5;
+  // Only the first try in a sitting counts for spaced repetition; retries are practice.
+  const puzzle = body.first === false ? null : await recordPuzzle(username, id, ply, solved);
   return Response.json({
+    puzzle,
     san,
     uci,
     isBest,
