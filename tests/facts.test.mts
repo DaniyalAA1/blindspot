@@ -129,3 +129,20 @@ test("line outcome names exactly what each side loses (queen for a bishop, not '
   assert.match(text, /net −6/);
   assert.doesNotMatch(text, /about a rook/);
 });
+
+test("puzzle order: missed-and-due first, then new by cost, then solved-and-due", async () => {
+  const { pickNextPuzzle } = await import("../src/lib/ui");
+  const now = 1_000_000;
+  const rec = (streak: number, due: number) => ({ attempts: 1, solved: streak, streak, lastSeen: 0, due });
+  const m = (ply: number, winLoss: number, puzzle: ReturnType<typeof rec> | null) => ({ gameId: "g", ply, winLoss, puzzle });
+  const solvedLater = m(1, 90, rec(2, now + 1000));
+  const solvedDue = m(2, 80, rec(1, now - 10));
+  const fresh = m(3, 30, null);
+  const freshBig = m(4, 60, null);
+  const missed = m(5, 10, rec(0, now - 5));
+  const list = [solvedLater, solvedDue, fresh, freshBig, missed];
+  assert.equal(pickNextPuzzle(list, undefined, now), missed);
+  assert.equal(pickNextPuzzle(list, "g:5", now), freshBig);
+  assert.equal(pickNextPuzzle([solvedLater, solvedDue], undefined, now), solvedDue);
+  assert.equal(pickNextPuzzle([solvedLater], undefined, now), null);
+});

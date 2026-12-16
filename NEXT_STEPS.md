@@ -31,6 +31,9 @@
 - **Game header**: result and how it ended, accuracy and move-quality counts for both sides, prev/next moment.
 - **Train your blindspots** (player page): every reviewed mistake grouped by pattern, as mini-board puzzles;
   "random puzzle" per pattern. Opens `/review/<user>/<game>?ply=N` in quiz mode.
+- **Spaced repetition**: the first try at each puzzle is saved (`data/<user>/puzzles.json`). Misses come back right
+  away; solves come back after 1, 3, 7, 21, then 60 days. The trainer shows new / due / mastered counts, "Practice"
+  opens the next due puzzle, and the quiz offers "Next puzzle".
 - **Home**: quick links to imported players, AI coach status (which free coach is ready).
 - **Speed**: parsed games are cached in memory (a 100 MB `games.json` used to be parsed on every request).
 
@@ -41,15 +44,13 @@
    - Where you leave theory or lose the thread: first eval drop per line (your Max Lange losses stand out).
    - "Learn the ideas" lessons per branch (f4 break, Bc4 vs f4 setups, typical f7 sacrifices), grounded in engine
      lines, with board demos; then drill mode (play your side from memory).
-2. **Spaced repetition for the blindspot puzzles.** Remember which puzzles you solved or missed and bring the
-   missed ones back (1 day, 3 days, a week).
-3. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
+2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
    Run it in a worker so the UI stays fast.
-4. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
+3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
    first.
-5. **Opponent mistakes you missed.** Key moments are only your own errors; add "chances you missed" when the
+4. **Opponent mistakes you missed.** Key moments are only your own errors; add "chances you missed" when the
    opponent blundered and you didn't punish it.
-6. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
+5. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
 
 ## Known limitations
 
