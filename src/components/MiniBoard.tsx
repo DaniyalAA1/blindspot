@@ -22,7 +22,7 @@ export default function MiniBoard({ fen, orientation = "white", className = "" }
       const piece = grid[r]?.[f];
       const dark = (f + (8 - r)) % 2 === 1;
       cells.push(
-        <div key={`${FILES[f]}${8 - r}`} style={{ background: dark ? "#7c8b6f" : "#e8e4d4" }}>
+        <div key={`${FILES[f]}${8 - r}`} style={{ background: dark ? "var(--sq-dark)" : "var(--sq-light)" }}>
           {piece && defaultPieces[piece]?.({ svgStyle: { width: "100%", height: "100%" } })}
         </div>,
       );

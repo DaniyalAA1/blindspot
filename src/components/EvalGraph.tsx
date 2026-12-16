@@ -29,7 +29,7 @@ export default function EvalGraph({
   const hm = hover !== null && hover > 0 ? moves?.[hover - 1] : undefined;
   return (
     <div className="relative" onMouseMove={(e) => setHover(at(e))} onMouseLeave={() => setHover(null)} onClick={(e) => onSelect(at(e))}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-20 rounded bg-zinc-800 cursor-pointer block" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-20 rounded-xl bg-zinc-900/80 ring-1 ring-white/10 cursor-pointer block" preserveAspectRatio="none">
         <path d={area} fill="#e4e4e7" />
         <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="#71717a" strokeDasharray="4 4" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         {plies.map((p, i) =>
@@ -38,10 +38,10 @@ export default function EvalGraph({
           ) : null,
         )}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={0} y2={H} stroke="#a1a1aa" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
-        <line x1={x(current)} x2={x(current)} y1={0} y2={H} stroke="#38bdf8" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <line x1={x(current)} x2={x(current)} y1={0} y2={H} stroke="#a78bfa" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       {h && hm && (
-        <div className="absolute -top-8 pointer-events-none px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-xs whitespace-nowrap -translate-x-1/2"
+        <div className="absolute -top-8 pointer-events-none px-2 py-0.5 rounded-md bg-zinc-950/95 border border-white/10 shadow-lg text-xs whitespace-nowrap -translate-x-1/2"
           style={{ left: `${Math.min(92, Math.max(8, (hover! / n) * 100))}%` }}>
           {hm.moveNumber}{hm.color === "w" ? "." : "…"} {hm.san}
           <span className="ml-1.5" style={{ color: CLASS_STYLE[h.classification].color }}>{CLASS_STYLE[h.classification].label}</span>

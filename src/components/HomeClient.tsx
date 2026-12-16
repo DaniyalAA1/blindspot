@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readNdjson } from "@/lib/ui";
+import MiniBoard from "./MiniBoard";
 
 export default function HomeClient() {
   const router = useRouter();
@@ -45,41 +46,71 @@ export default function HomeClient() {
   };
 
   return (
-    <main className="w-full max-w-2xl mx-auto px-6 py-24 space-y-8">
-      <div className="space-y-3">
-        <h1 className="text-5xl font-bold tracking-tight">Blindspot</h1>
-        <p className="text-lg text-zinc-300">
-          Game review that explains <i>why</i>, not just <i>what</i>. Stockfish finds the moves, code checks the facts,
-          and your coach turns them into lessons built around how <b>you</b> play.
-        </p>
-      </div>
-      <form onSubmit={importGames} className="flex gap-2">
-        <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="chess.com username"
-          className="flex-1 rounded bg-zinc-900 border border-zinc-700 px-3 py-2 outline-none focus:border-sky-500" />
-        <button disabled={busy} className="px-4 py-2 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50">Import my games</button>
-      </form>
-      {status && <p className="text-sm text-zinc-400 animate-pulse">{status}</p>}
+    <main className="w-full max-w-6xl mx-auto px-6 pt-16 pb-24 space-y-20">
+      <section className="grid lg:grid-cols-[1.1fr_1fr] gap-14 items-center">
+        <div className="space-y-7 animate-[fadeUp_500ms_ease-out_both]">
+          <span className="inline-flex items-center gap-2 text-xs font-medium px-3 py-1 rounded-full border border-violet-400/30 bg-violet-500/10 text-violet-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" /> Game review that knows your habits
+          </span>
+          <h1 className="font-display text-5xl sm:text-6xl font-semibold tracking-tight leading-[1.05]">
+            Find the moves <span className="text-gradient italic">you keep missing.</span>
+          </h1>
+          <p className="text-lg text-zinc-300 leading-relaxed max-w-xl">
+            Game review that explains <i>why</i>, not just <i>what</i>. Stockfish finds the moves, code checks the facts,
+            and your coach turns them into lessons built around how <b className="text-white">you</b> play.
+          </p>
+          <form onSubmit={importGames} className="flex gap-2 p-1.5 rounded-xl panel max-w-xl focus-within:ring-2 focus-within:ring-violet-500/50 transition-shadow">
+            <span className="pl-3 self-center text-zinc-500">♟</span>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Your chess.com username"
+              className="flex-1 min-w-0 bg-transparent px-2 py-2 outline-none placeholder:text-zinc-500" />
+            <button disabled={busy} className="btn-primary px-5 py-2">{busy ? "Importing…" : "Import my games"}</button>
+          </form>
+          {status && <p className="text-sm text-zinc-400 animate-pulse">{status}</p>}
+          <p className="text-sm text-zinc-500">
+            Imports your full public game history from chess.com. Everything stays on your machine in <code className="text-zinc-400">./data</code>.{" "}
+            <button onClick={sample} disabled={busy} className="text-violet-300 hover:text-violet-200 underline underline-offset-4 decoration-violet-500/50">Try a sample Vienna game →</button>
+          </p>
 
-      {!!info?.players.filter((p) => p.username !== "sample_player").length && (
-        <div className="space-y-2">
-          <h2 className="text-xs uppercase tracking-wide text-zinc-500">Continue</h2>
-          <div className="flex flex-wrap gap-2">
-            {info.players.filter((p) => p.username !== "sample_player").map((p) => (
-              <Link key={p.username} href={`/player/${p.username}`}
-                className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-sky-600 transition-colors">
-                <span className="font-semibold">{p.username}</span>
-                <span className="ml-2 text-xs text-zinc-500">{p.reviewed} reviewed</span>
-              </Link>
-            ))}
-          </div>
+          {!!info?.players.filter((p) => p.username !== "sample_player").length && (
+            <div className="space-y-2.5">
+              <h2 className="text-xs uppercase tracking-[0.14em] text-zinc-500">Continue</h2>
+              <div className="flex flex-wrap gap-2">
+                {info.players.filter((p) => p.username !== "sample_player").map((p) => (
+                  <Link key={p.username} href={`/player/${p.username}`}
+                    className="group flex items-center gap-3 pl-1.5 pr-4 py-1.5 rounded-xl panel hover:border-violet-400/40 hover:-translate-y-0.5 transition-all">
+                    <span className="grid place-items-center w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600/70 to-sky-600/70 font-display font-semibold uppercase">{p.username[0]}</span>
+                    <span>
+                      <span className="block font-semibold leading-tight">{p.username}</span>
+                      <span className="block text-xs text-zinc-500">{p.reviewed} reviewed</span>
+                    </span>
+                    <span className="ml-2 text-zinc-500 group-hover:text-violet-300 group-hover:translate-x-0.5 transition-all">→</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      )}
-      <p className="text-sm text-zinc-500">
-        Imports your full public game history (PGN + clock times) from chess.com. Everything is stored locally in <code>./data</code>.{" "}
-        <button onClick={sample} disabled={busy} className="text-sky-400 underline">Or try a sample Vienna game</button>.
-      </p>
+
+        <HeroBoard />
+      </section>
+
+      <section className="grid sm:grid-cols-3 gap-4">
+        {[
+          { icon: "⚙", title: "Stockfish decides", text: "Every position at depth 16 with three candidate lines. The engine alone judges what is good.", tint: "from-sky-500/20" },
+          { icon: "✓", title: "Code checks the facts", text: "Hanging pieces, pins, forks, pawn structure and king safety are computed, never guessed.", tint: "from-emerald-500/20" },
+          { icon: "✦", title: "Your coach explains", text: "A free AI coach turns those facts into a lesson about your own recurring patterns.", tint: "from-violet-500/20" },
+        ].map((f, i) => (
+          <div key={f.title} className="panel p-5 relative overflow-hidden animate-[fadeUp_500ms_ease-out_both]" style={{ animationDelay: `${150 + i * 90}ms` }}>
+            <div className={`absolute -top-10 -right-10 w-32 h-32 rounded-full bg-gradient-to-br ${f.tint} to-transparent blur-2xl`} />
+            <span className="grid place-items-center w-9 h-9 rounded-lg bg-white/5 border border-white/10 text-lg mb-3">{f.icon}</span>
+            <h3 className="font-semibold">{f.title}</h3>
+            <p className="text-sm text-zinc-400 mt-1 leading-relaxed">{f.text}</p>
+          </div>
+        ))}
+      </section>
+
       {info && (
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-500 text-center">
           AI coach:{" "}
           {info.ai.length === 0 ? "off (rules-based explanations)" : info.ai.map((a, i) => (
             <span key={a.provider}>
@@ -92,5 +123,30 @@ export default function HomeClient() {
         </p>
       )}
     </main>
+  );
+}
+
+// Vienna Gambit, 3...d5 4.fxe5 Nxe4. Decorative, but the callouts are real: Stockfish (depth 16) scores
+// 5.Bd3 at -1.9 and 5.Nf3 at -0.2.
+const HERO_FEN = "rnbqkb1r/ppp2ppp/8/3pP3/4n3/2N5/PPPP2PP/R1BQKBNR w KQkq - 0 5";
+
+function HeroBoard() {
+  return (
+    <div className="relative mx-auto w-full max-w-[440px] animate-[fadeUp_600ms_120ms_ease-out_both]">
+      <div className="absolute -inset-8 rounded-[2rem] bg-gradient-to-br from-violet-600/30 via-sky-500/10 to-emerald-500/20 blur-3xl" />
+      <div className="relative panel p-3 rotate-[-2deg]">
+        <MiniBoard fen={HERO_FEN} className="rounded-lg" />
+      </div>
+      <div className="absolute -left-6 top-10 panel px-3 py-2 text-sm animate-[floaty_6s_ease-in-out_infinite]" style={{ ["--r" as string]: "-3deg" }}>
+        <span className="font-bold text-orange-400 mr-1">?</span> 5.Bd3 <span className="text-zinc-500 ml-1">−15%</span>
+      </div>
+      <div className="absolute -right-5 top-1/2 panel px-3 py-2 text-sm animate-[floaty_7s_1s_ease-in-out_infinite]" style={{ ["--r" as string]: "3deg" }}>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block">Best</span>
+        5.Nf3 <span className="text-zinc-400">−0.2 vs −1.9</span>
+      </div>
+      <div className="absolute left-6 -bottom-6 panel px-3 py-2 text-sm flex items-center gap-2 animate-[floaty_8s_500ms_ease-in-out_infinite]" style={{ ["--r" as string]: "-1deg" }}>
+        <span className="w-2 h-2 rounded-full bg-violet-400" /> Your pattern: <b>king safety</b> <span className="text-zinc-500">×7</span>
+      </div>
+    </div>
   );
 }

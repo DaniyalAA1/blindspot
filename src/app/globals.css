@@ -1,23 +1,106 @@
 @import "tailwindcss";
 
-:root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
+/*
+ * Palette. The UI was written against Tailwind's zinc greys; remapping zinc to a cool ink-blue
+ * scale tints every surface, border and muted text at once.
+ */
+@theme {
+  --color-zinc-50: #f6f7fc;
+  --color-zinc-100: #eceff8;
+  --color-zinc-200: #d6dbeb;
+  --color-zinc-300: #b4bcd6;
+  --color-zinc-400: #8d96b6;
+  --color-zinc-500: #68718f;
+  --color-zinc-600: #4a5272;
+  --color-zinc-700: #363d5a;
+  --color-zinc-800: #262c47;
+  --color-zinc-900: #191e36;
+  --color-zinc-950: #0d1124;
 }
+
+:root {
+  --background: #0a0e1f;
+  --foreground: #eceff8;
+
+  /* board squares (overridden by html[data-board]) */
+  --sq-light: #e8e4d4;
+  --sq-dark: #7c8b6f;
+}
+
+html[data-board="walnut"] { --sq-light: #f0d9b5; --sq-dark: #b58863; }
+html[data-board="ice"] { --sq-light: #dee6f2; --sq-dark: #7f97b8; }
+html[data-board="midnight"] { --sq-light: #c9c3e6; --sq-dark: #6a5fa8; }
+html[data-board="coral"] { --sq-light: #f3e3d3; --sq-dark: #c9786a; }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display-serif);
 }
-
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* ambient backdrop: soft colour glows plus a faint, fading chessboard */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 600px at 8% -10%, rgb(124 58 237 / 0.28), transparent 60%),
+    radial-gradient(800px 600px at 100% 10%, rgb(14 165 233 / 0.18), transparent 60%),
+    radial-gradient(900px 700px at 50% 110%, rgb(16 185 129 / 0.10), transparent 60%),
+    var(--background);
+}
+.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: conic-gradient(rgb(255 255 255 / 0.035) 25%, transparent 0 50%, rgb(255 255 255 / 0.035) 0 75%, transparent 0);
+  background-size: 96px 96px;
+  mask-image: radial-gradient(ellipse at 50% 0%, black 0%, transparent 70%);
+}
+
+/* frosted panels */
+@utility panel {
+  border-radius: 0.9rem;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  background: linear-gradient(180deg, rgb(38 44 71 / 0.55), rgb(25 30 54 / 0.55));
+  backdrop-filter: blur(14px);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px -12px rgb(0 0 0 / 0.6);
+}
+
+/* primary call-to-action */
+@utility btn-primary {
+  border-radius: 0.6rem;
+  font-weight: 600;
+  color: white;
+  background: linear-gradient(135deg, #8b5cf6, #0ea5e9);
+  box-shadow: 0 6px 20px -6px rgb(139 92 246 / 0.7);
+  transition: filter 150ms, transform 150ms, box-shadow 150ms;
+  &:hover { filter: brightness(1.12); box-shadow: 0 8px 26px -6px rgb(139 92 246 / 0.85); }
+  &:active { transform: translateY(1px); }
+  &:disabled { opacity: 0.5; filter: none; }
+}
+
+/* gradient headline text */
+@utility text-gradient {
+  background: linear-gradient(120deg, #f5f3ff 10%, #c4b5fd 45%, #7dd3fc 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #363d5a transparent; }
+
+::selection { background: rgb(139 92 246 / 0.45); }
 
 /* ---- board motion ---- */
 @keyframes pieceIn {
@@ -51,9 +134,13 @@ body {
   20%, 60% { transform: translateX(-6px); }
   40%, 80% { transform: translateX(6px); }
 }
+@keyframes floaty {
+  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50% { transform: translateY(-10px) rotate(var(--r, 0deg)); }
+}
 
 input[type="range"].scrubber {
-  accent-color: #38bdf8;
+  accent-color: #a78bfa;
 }
 
 @media (prefers-reduced-motion: reduce) {

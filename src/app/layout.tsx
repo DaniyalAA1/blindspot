@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import SiteHeader, { boardThemeScript } from "@/components/SiteHeader";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,6 +13,11 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const display = Fraunces({
+  variable: "--font-display-serif",
+  subsets: ["latin"],
+});
+
 export const metadata: Metadata = {
   title: "Blindspot",
   description: "Personalized, explainable chess game review",
@@ -21,9 +27,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-zinc-950 text-zinc-100">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: boardThemeScript }} />
+      </head>
+      <body className="min-h-full flex flex-col text-zinc-100">
+        <div className="backdrop" aria-hidden />
+        <SiteHeader />
+        {children}
+      </body>
     </html>
   );
 }

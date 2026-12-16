@@ -223,7 +223,7 @@ export default function Board({
       const r = flip ? y + 1 : 8 - y;
       const name = `${FILES[f]}${r}`;
       const dark = (f + r) % 2 === 1;
-      const styles: React.CSSProperties = { background: dark ? "#7c8b6f" : "#e8e4d4" };
+      const styles: React.CSSProperties = { background: dark ? "var(--sq-dark)" : "var(--sq-light)" };
       const overlays: string[] = [];
       if (lastMove && (lastMove.from === name || lastMove.to === name)) overlays.push(lastMoveColor);
       if (selected === name) overlays.push("rgba(56, 189, 248, 0.5)");
@@ -237,8 +237,8 @@ export default function Board({
               ? <div className="absolute inset-0 rounded-full shadow-[inset_0_0_0_5px_rgba(15,23,42,0.35)]" />
               : <div className="absolute left-1/2 top-1/2 w-[28%] h-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900/30" />
           )}
-          {x === 0 && <span className={`absolute left-0.5 top-0 text-[10px] font-semibold ${dark ? "text-[#e8e4d4]" : "text-[#7c8b6f]"}`}>{r}</span>}
-          {y === 7 && <span className={`absolute right-0.5 bottom-0 text-[10px] font-semibold ${dark ? "text-[#e8e4d4]" : "text-[#7c8b6f]"}`}>{FILES[f]}</span>}
+          {x === 0 && <span className={`absolute left-0.5 top-0 text-[10px] font-semibold ${dark ? "text-[var(--sq-light)]" : "text-[var(--sq-dark)]"}`}>{r}</span>}
+          {y === 7 && <span className={`absolute right-0.5 bottom-0 text-[10px] font-semibold ${dark ? "text-[var(--sq-light)]" : "text-[var(--sq-dark)]"}`}>{FILES[f]}</span>}
         </div>,
       );
     }
@@ -248,7 +248,7 @@ export default function Board({
       <Tray refEl={trayRefs[topColor]} pieces={captured[topColor]} plus={topColor === "w" ? captured.diff : -captured.diff} label={topLabel} />
       <div
         ref={boardRef}
-        className={`relative aspect-square w-full rounded-md overflow-hidden shadow-xl shadow-black/40 touch-none ${onMove ? "cursor-pointer" : ""}`}
+        className={`relative aspect-square w-full rounded-lg overflow-hidden ring-1 ring-white/10 shadow-[0_24px_60px_-18px_rgba(0,0,0,0.8),0_0_0_6px_rgba(255,255,255,0.03)] touch-none ${onMove ? "cursor-pointer" : ""}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -297,7 +297,7 @@ function Tray({ refEl, pieces, plus, label }: { refEl: React.RefObject<HTMLDivEl
   return (
     <div className="flex items-center justify-between gap-2 h-8 my-1">
       <div className="min-w-0 flex-1 text-sm">{label}</div>
-      <div ref={refEl} className={`flex items-center h-6 shrink-0 rounded-md px-1 ${pieces.length ? "bg-zinc-500/70" : ""}`}>
+      <div ref={refEl} className={`flex items-center h-6 shrink-0 rounded-md px-1 ${pieces.length ? "bg-zinc-300/80 ring-1 ring-white/20" : ""}`}>
         {pieces.map((t, i) => (
           // Key by type and occurrence so existing pieces keep their element when a new one joins.
           <div key={`${t}-${pieces.slice(0, i).filter((x) => x === t).length}`} className="w-5 h-5 -ml-1 first:ml-0 animate-[trayIn_300ms_520ms_both]">

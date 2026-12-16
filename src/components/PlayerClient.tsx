@@ -20,7 +20,11 @@ interface GameRow {
   analyzed: boolean;
 }
 
-const RESULT_STYLE = { win: "text-emerald-400", loss: "text-red-400", draw: "text-zinc-400" } as const;
+const RESULT_STYLE = {
+  win: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+  loss: "bg-red-500/15 text-red-300 ring-red-500/30",
+  draw: "bg-zinc-500/15 text-zinc-300 ring-zinc-500/30",
+} as const;
 
 export default function PlayerClient({ username }: { username: string }) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -79,12 +83,18 @@ export default function PlayerClient({ username }: { username: string }) {
   const maxTag = tags[0]?.[1] ?? 1;
 
   return (
-    <div className="w-full max-w-6xl mx-auto p-4 space-y-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <Link href="/" className="text-sky-400 text-sm">Blindspot</Link>
-        <h1 className="text-2xl font-bold">{username}</h1>
+    <div className="w-full max-w-6xl mx-auto px-4 py-8 space-y-6">
+      <header className="flex flex-wrap items-center gap-4 animate-[fadeUp_400ms_ease-out_both]">
+        <span className="grid place-items-center w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-sky-500 font-display text-2xl font-semibold uppercase shadow-lg shadow-violet-900/40">{username[0]}</span>
+        <div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">{username}</h1>
+          <p className="text-sm text-zinc-400">
+            {games.length ? `${games.length} games` : "No games yet"}
+            {profile ? ` · ${profile.reviewedGames} reviewed` : ""}
+          </p>
+        </div>
         {username !== "sample_player" && (
-          <button onClick={refresh} className="ml-auto px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-sm">Sync games from chess.com</button>
+          <button onClick={refresh} className="ml-auto btn-primary px-4 py-2 text-sm">↻ Sync from chess.com</button>
         )}
       </header>
       {status && <p className="text-sm text-zinc-400">{status}</p>}
@@ -94,10 +104,15 @@ export default function PlayerClient({ username }: { username: string }) {
       {profile && profile.games > 0 && (
         <div className="grid md:grid-cols-3 gap-4">
           <Card title="Record">
-            <p className="text-2xl font-semibold">
-              <span className="text-emerald-400">{profile.results.win}</span> / <span className="text-zinc-400">{profile.results.draw}</span> / <span className="text-red-400">{profile.results.loss}</span>
-            </p>
-            <ul className="text-sm text-zinc-400 mt-2 space-y-0.5">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              {([["Wins", profile.results.win, "text-emerald-300"], ["Draws", profile.results.draw, "text-zinc-300"], ["Losses", profile.results.loss, "text-red-300"]] as const).map(([l, v, c]) => (
+                <div key={l} className="rounded-lg bg-white/[0.03] border border-white/5 py-2">
+                  <div className={`font-display text-2xl font-semibold ${c}`}>{v}</div>
+                  <div className="text-[11px] uppercase tracking-wider text-zinc-500">{l}</div>
+                </div>
+              ))}
+            </div>
+            <ul className="text-sm text-zinc-400 mt-3 space-y-1">
               {Object.entries(profile.byTimeClass).map(([k, v]) => (
                 <li key={k}>{k}: {v.games} games · {Math.round((v.wins / v.games) * 100)}% wins · avg {Math.round(v.avgRating)}</li>
               ))}
@@ -115,18 +130,18 @@ export default function PlayerClient({ username }: { username: string }) {
               <li>Losses on time: <b>{profile.time.lossesOnTime}</b></li>
             </ul>
           </Card>
-          <Card title={`Mistake patterns (${profile.reviewedGames} reviewed games)`} className="md:col-span-1">
+          <Card title={`Mistake patterns (${profile.reviewedGames} reviewed games)`} className="md:col-span-3">
             {tags.length === 0 && <p className="text-sm text-zinc-400">Review some games and Blindspot starts spotting your recurring patterns.</p>}
-            <ul className="space-y-1">
-              {tags.slice(0, 7).map(([t, c]) => (
+            <ul className="grid md:grid-cols-2 gap-x-10 gap-y-1.5">
+              {tags.slice(0, 10).map(([t, c]) => (
                 <li key={t} className="text-sm">
                   <div className="flex justify-between"><span>{TAG_LABEL[t] ?? t}</span><span className="text-zinc-400">{c}</span></div>
-                  <div className="h-1.5 bg-zinc-800 rounded"><div className="h-full rounded bg-violet-500" style={{ width: `${(c / maxTag) * 100}%` }} /></div>
+                  <div className="h-1.5 bg-zinc-800 rounded-full mt-1"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-400" style={{ width: `${(c / maxTag) * 100}%` }} /></div>
                 </li>
               ))}
             </ul>
             {games.some((g) => !g.analyzed && g.userColor) && (
-              <button disabled={!!batch} onClick={() => analyzeRecent(10)} className="mt-3 text-xs px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50">
+              <button disabled={!!batch} onClick={() => analyzeRecent(10)} className="mt-4 text-xs px-3 py-1.5 rounded-lg bg-violet-500/15 text-violet-200 border border-violet-400/30 hover:bg-violet-500/25 disabled:opacity-50 transition-colors">
                 {batch ? `Analyzing ${batch.done}/${batch.total}…` : "Analyze my 10 most recent unreviewed games"}
               </button>
             )}
@@ -136,15 +151,15 @@ export default function PlayerClient({ username }: { username: string }) {
               <thead className="text-zinc-500 text-left"><tr><th className="font-normal">Opening</th><th className="font-normal">As</th><th className="font-normal">Games</th><th className="font-normal">Score</th><th /></tr></thead>
               <tbody>
                 {openings.slice(0, 12).map((o) => (
-                  <tr key={o.color + o.name} className="border-t border-zinc-800">
-                    <td className="py-1" title={Object.entries(o.variations ?? {}).sort((a, b) => b[1] - a[1]).map(([v, c]) => `${v} (${c})`).join("\n")}>
+                  <tr key={o.color + o.name} className="border-t border-white/5 hover:bg-white/[0.02]">
+                    <td className="py-2" title={Object.entries(o.variations ?? {}).sort((a, b) => b[1] - a[1]).map(([v, c]) => `${v} (${c})`).join("\n")}>
                       {o.name} <span className="text-zinc-500 text-xs">{Object.keys(o.variations ?? {}).length} lines</span>
                     </td>
                     <td>{o.color === "w" ? "White" : "Black"}</td>
                     <td>{o.games}</td>
                     <td className="py-1">
                       <div className="flex items-center gap-2">
-                        <div className="flex h-2 w-28 rounded overflow-hidden bg-zinc-800" title={`${o.wins} wins, ${o.draws} draws, ${o.losses} losses`}>
+                        <div className="flex h-2 w-28 rounded-full overflow-hidden bg-zinc-800" title={`${o.wins} wins, ${o.draws} draws, ${o.losses} losses`}>
                           <div className="bg-emerald-500" style={{ width: `${(o.wins / o.games) * 100}%` }} />
                           <div className="bg-zinc-500" style={{ width: `${(o.draws / o.games) * 100}%` }} />
                           <div className="bg-red-500" style={{ width: `${(o.losses / o.games) * 100}%` }} />
@@ -152,7 +167,7 @@ export default function PlayerClient({ username }: { username: string }) {
                         <span className="text-zinc-400 tabular-nums">{Math.round(((o.wins + o.draws / 2) / o.games) * 100)}%</span>
                       </div>
                     </td>
-                    <td><button className="text-xs text-sky-400" onClick={() => setOpening(o.name)}>show games</button></td>
+                    <td className="text-right"><button className="text-xs text-violet-300 hover:text-violet-200" onClick={() => setOpening(o.name)}>show games →</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -163,27 +178,27 @@ export default function PlayerClient({ username }: { username: string }) {
 
       <section>
         <div className="flex flex-wrap gap-2 items-center mb-2">
-          <h2 className="text-lg font-semibold mr-2">Games ({shown.length}){shown.length > 200 && <span className="ml-2 text-xs font-normal text-zinc-500">showing the 200 most recent</span>}</h2>
-          <select value={timeClass} onChange={(e) => setTimeClass(e.target.value)} className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm">
+          <h2 className="font-display text-xl font-semibold mr-2">Games ({shown.length}){shown.length > 200 && <span className="ml-2 text-xs font-normal text-zinc-500">showing the 200 most recent</span>}</h2>
+          <select value={timeClass} onChange={(e) => setTimeClass(e.target.value)} className="bg-zinc-900/80 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm outline-none focus:border-violet-500">
             <option value="">All time controls</option>
             {[...new Set(games.map((g) => g.timeClass))].map((t) => <option key={t}>{t}</option>)}
           </select>
-          {opening && <button onClick={() => setOpening("")} className="text-sm px-2 py-1 rounded bg-zinc-800">{opening} ✕</button>}
+          {opening && <button onClick={() => setOpening("")} className="text-sm px-2.5 py-1 rounded-full bg-violet-500/20 text-violet-100 border border-violet-400/30 hover:bg-violet-500/30">{opening} ✕</button>}
         </div>
         {loadedVersion < 0 && <p className="text-sm text-zinc-400">Loading your games…</p>}
         {loadedVersion >= 0 && games.length === 0 && <p className="text-sm text-zinc-400">No games stored yet. Sync from chess.com to begin.</p>}
-        <div className="divide-y divide-zinc-800 rounded border border-zinc-800">
+        <div className="panel divide-y divide-white/5 overflow-hidden">
           {shown.slice(0, 200).map((g) => {
             const opp = g.userColor === "w" ? g.black : g.white;
             return (
-              <Link key={g.id} href={`/review/${username}/${g.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 hover:bg-zinc-900 text-sm">
-                <span className={`w-10 font-semibold ${g.userResult ? RESULT_STYLE[g.userResult] : ""}`}>{g.userResult ?? "—"}</span>
-                <span className="w-4">{g.userColor === "w" ? "♔" : "♚"}</span>
+              <Link key={g.id} href={`/review/${username}/${g.id}`} className="group flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-white/[0.04] text-sm transition-colors">
+                <span className={`w-12 text-center text-xs font-semibold uppercase tracking-wide rounded-full py-0.5 ring-1 ${g.userResult ? RESULT_STYLE[g.userResult] : "text-zinc-500 ring-zinc-700"}`}>{g.userResult ?? "—"}</span>
+                <span className={`w-5 h-5 rounded grid place-items-center text-sm ${g.userColor === "w" ? "bg-zinc-100 text-zinc-900" : "bg-zinc-950 text-zinc-100 ring-1 ring-white/15"}`}>♚</span>
                 <span className="w-44 truncate">vs {opp.username} ({opp.rating})</span>
                 <span className="flex-1 truncate text-zinc-400">{g.opening}</span>
                 <span className="text-zinc-500">{g.timeControl} · {g.moves} moves</span>
                 <span className="text-zinc-500 w-24 text-right">{new Date(g.endTime * 1000).toLocaleDateString()}</span>
-                <span className={`text-xs w-16 text-right ${g.analyzed ? "text-sky-400" : "text-zinc-600"}`}>{g.analyzed ? "reviewed" : "review →"}</span>
+                <span className={`text-xs w-20 text-right ${g.analyzed ? "text-sky-300" : "text-zinc-500 group-hover:text-violet-300"} transition-colors`}>{g.analyzed ? "✓ reviewed" : "review →"}</span>
               </Link>
             );
           })}
@@ -195,8 +210,8 @@ export default function PlayerClient({ username }: { username: string }) {
 
 function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className={`rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 ${className}`}>
-      <h3 className="text-xs uppercase tracking-wide text-zinc-500 mb-2">{title}</h3>
+    <div className={`panel p-5 ${className}`}>
+      <h3 className="text-xs uppercase tracking-[0.14em] text-zinc-400 mb-3">{title}</h3>
       {children}
     </div>
   );

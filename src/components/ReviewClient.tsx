@@ -396,14 +396,14 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   };
 
   return (
-    <div className="w-full max-w-[1400px] mx-auto p-4 grid gap-6 lg:grid-cols-[minmax(320px,620px)_1fr]">
-      {/* ---------- left: board ---------- */}
-      <div className="space-y-2">
+    <div className="w-full max-w-[1400px] mx-auto px-4 py-6 grid gap-8 lg:grid-cols-[minmax(320px,620px)_1fr]">
+      {/* ---------- left: board (stays in view on wide screens while you read the coach) ---------- */}
+      <div className="space-y-2 lg:sticky lg:top-14 lg:self-start lg:max-h-[calc(100vh-3.5rem)] lg:overflow-y-auto lg:pt-2 lg:pb-6 lg:pr-1 [scrollbar-width:none]">
         <div className="flex items-center justify-between text-sm">
-          <Link href={`/player/${username}`} className="text-sky-400 hover:underline">← {username}</Link>
+          <Link href={`/player/${username}`} className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300 hover:text-white hover:bg-white/10 transition-colors">← {username}</Link>
           <div className="flex items-center gap-3">
             <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); if (!m) playSound("move"); }}
-              className="text-zinc-400 hover:text-zinc-100" title={muted ? "Sound off" : "Sound on"}>{muted ? "🔇" : "🔊"}</button>
+              className="w-8 h-8 grid place-items-center rounded-full hover:bg-white/10 transition-colors" title={muted ? "Sound off" : "Sound on"}>{muted ? "🔇" : "🔊"}</button>
             <a href={game.url} target="_blank" rel="noreferrer" className="text-zinc-500 hover:text-zinc-300">chess.com ↗</a>
           </div>
         </div>
@@ -437,46 +437,46 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
         {/* scrubber for the demo line, or game controls */}
         {view.mode === "demo" && demo && demoLine ? (
-          <div className="rounded-lg border border-sky-900/70 bg-sky-950/40 p-2.5 space-y-2 animate-[fadeUp_250ms_ease-out_both]">
+          <div className="panel !border-violet-400/25 p-3 space-y-2.5 animate-[fadeUp_250ms_ease-out_both]">
             <div className="flex items-center gap-2 text-xs">
               <span className={`px-2 py-0.5 rounded font-semibold ${demo.line === "played" ? "bg-red-900/60 text-red-200" : "bg-emerald-900/60 text-emerald-200"}`}>{LINE_TITLE[demo.line]}</span>
-              <span className="text-sky-200/80">{demo.plies === 0 ? "before the move" : `move ${demo.plies} of ${demoLine.san.length}: ${demoLine.san[demo.plies - 1]}`}</span>
-              <button className="ml-auto text-sky-300 hover:text-white" onClick={() => { stopAnim(); setDemo(null); }}>✕ back to game</button>
+              <span className="text-zinc-300">{demo.plies === 0 ? "before the move" : `move ${demo.plies} of ${demoLine.san.length}: ${demoLine.san[demo.plies - 1]}`}</span>
+              <button className="ml-auto text-violet-300 hover:text-white" onClick={() => { stopAnim(); setDemo(null); }}>✕ back to game</button>
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={() => scrubTo(Math.max(0, demo.plies - 1))} className="w-8 h-8 rounded bg-zinc-800 hover:bg-zinc-700">◀</button>
-              <button onClick={togglePlay} className="w-8 h-8 rounded bg-sky-600 hover:bg-sky-500">{playing ? "❚❚" : "▶"}</button>
-              <button onClick={() => scrubTo(Math.min(demoLine.uci.length, demo.plies + 1))} className="w-8 h-8 rounded bg-zinc-800 hover:bg-zinc-700">▶︎|</button>
+              <button onClick={() => scrubTo(Math.max(0, demo.plies - 1))} className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10">◀</button>
+              <button onClick={togglePlay} className="w-8 h-8 rounded-lg bg-violet-500 hover:bg-violet-400 shadow-md shadow-violet-900/60">{playing ? "❚❚" : "▶"}</button>
+              <button onClick={() => scrubTo(Math.min(demoLine.uci.length, demo.plies + 1))} className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10">▶︎|</button>
               <input type="range" className="scrubber flex-1" min={0} max={demoLine.uci.length} step={1} value={demo.plies}
                 onChange={(e) => scrubTo(Number(e.target.value))} aria-label="Scrub through the line" />
             </div>
             <div className="flex flex-wrap gap-1 text-xs">
-              <button onClick={() => scrubTo(0)} className={`px-1.5 rounded ${demo.plies === 0 ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>start</button>
+              <button onClick={() => scrubTo(0)} className={`px-1.5 py-0.5 rounded-md ${demo.plies === 0 ? "bg-violet-500" : "bg-white/5 hover:bg-white/10"}`}>start</button>
               {demoLine.san.map((m, i) => (
-                <button key={i} onClick={() => scrubTo(i + 1)} className={`px-1.5 rounded font-mono ${demo.plies === i + 1 ? "bg-sky-600" : i < demo.plies ? "bg-zinc-700" : "bg-zinc-800 hover:bg-zinc-700"}`}>{m}</button>
+                <button key={i} onClick={() => scrubTo(i + 1)} className={`px-1.5 py-0.5 rounded-md font-mono transition-colors ${demo.plies === i + 1 ? "bg-violet-500 text-white" : i < demo.plies ? "bg-white/15" : "bg-white/5 hover:bg-white/10"}`}>{m}</button>
               ))}
             </div>
-            {demo.caption && <p className="text-sm text-sky-100">{demo.caption}</p>}
+            {demo.caption && <p className="text-sm text-zinc-100">{demo.caption}</p>}
           </div>
         ) : (
-          <div className="flex gap-2 justify-center">
+          <div className="flex justify-center"><div className="inline-flex p-1 gap-1 rounded-xl panel">
             {([["⏮", 0], ["◀", idx - 1]] as const).map(([label, target]) => (
-              <button key={label} className="px-5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40" disabled={view.mode === "quiz"}
+              <button key={label} className="w-12 py-1.5 rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 transition-colors" disabled={view.mode === "quiz"}
                 onClick={() => { stopAnim(); setIdx(Math.max(0, Math.min(n, target))); }}>{label}</button>
             ))}
-            <button className={`px-5 py-1.5 rounded ${autoplay ? "bg-sky-600 hover:bg-sky-500" : "bg-zinc-700 hover:bg-zinc-600"}`} onClick={toggleAutoplay}
+            <button className={`px-5 py-1.5 rounded-lg font-semibold transition-all ${autoplay ? "bg-violet-500 text-white shadow-md shadow-violet-900/60" : "bg-white/10 hover:bg-white/15"}`} onClick={toggleAutoplay}
               title="Play through the game">{autoplay ? "❚❚" : "⏵ play"}</button>
             {([["▶", idx + 1], ["⏭", n]] as const).map(([label, target]) => (
-              <button key={label} className="px-5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40" disabled={view.mode === "quiz"}
+              <button key={label} className="w-12 py-1.5 rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 transition-colors" disabled={view.mode === "quiz"}
                 onClick={() => { stopAnim(); setIdx(Math.max(0, Math.min(n, target))); }}>{label}</button>
             ))}
-          </div>
+          </div></div>
         )}
 
         {tactics.length > 0 && (
           <div className="space-y-1 animate-[fadeUp_250ms_ease-out_both]">
             {tactics.map((t, i) => (
-              <p key={i} className="text-xs rounded px-2 py-1 bg-zinc-900 border-l-2" style={{ borderColor: t.kind === "pin" ? "#a855f7" : t.kind === "skewer" ? "#ec4899" : "#f97316" }}>
+              <p key={i} className="text-xs rounded-lg px-2.5 py-1.5 bg-zinc-900/70 border-l-2" style={{ borderColor: t.kind === "pin" ? "#a855f7" : t.kind === "skewer" ? "#ec4899" : "#f97316" }}>
                 <b className="uppercase mr-1">{t.kind}</b>{t.text}
               </p>
             ))}
@@ -487,12 +487,12 @@ export default function ReviewClient({ username, id }: { username: string; id: s
         {progress && (
           <div className="text-sm text-zinc-300">
             Stockfish is analyzing… {progress.done}/{progress.total} positions
-            <div className="h-1.5 bg-zinc-800 rounded mt-1"><div className="h-full bg-sky-500 rounded transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+            <div className="h-1.5 bg-zinc-800 rounded-full mt-1.5 overflow-hidden"><div className="h-full bg-gradient-to-r from-violet-500 to-sky-400 rounded-full transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
           </div>
         )}
         {game.userColor && (
           <div>
-            <h3 className="text-xs uppercase tracking-wide text-zinc-500 mb-1">Your time per move</h3>
+            <h3 className="text-xs uppercase tracking-[0.14em] text-zinc-500 mb-1.5">Your time per move</h3>
             <TimeChart plies={game.plies} analysis={analysis?.plies ?? null} color={game.userColor} onSelect={(p) => coach(p)} />
           </div>
         )}
@@ -500,9 +500,9 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
       {/* ---------- right: coach ---------- */}
       <div className="space-y-4 min-w-0">
-        <header className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <header className="panel relative overflow-hidden p-5 space-y-4 animate-[fadeUp_350ms_ease-out_both]">
           <div className="flex flex-wrap items-baseline gap-x-3">
-            <h1 className={`text-xl font-bold ${game.userResult === "win" ? "text-emerald-400" : game.userResult === "loss" ? "text-red-400" : "text-zinc-200"}`}>{resultText} {reason}</h1>
+            <h1 className={`font-display text-2xl font-semibold tracking-tight ${game.userResult === "win" ? "text-emerald-400" : game.userResult === "loss" ? "text-red-400" : "text-zinc-200"}`}>{resultText} {reason}</h1>
             <span className="text-sm text-zinc-400">{game.opening}</span>
           </div>
           <div className="text-xs text-zinc-500">{game.timeClass} {game.timeControl} · {new Date(game.endTime * 1000).toLocaleDateString()} · {Math.ceil(n / 2)} moves</div>
@@ -511,10 +511,10 @@ export default function ReviewClient({ username, id }: { username: string; id: s
               {(["w", "b"] as const).map((c) => {
                 const pl = c === "w" ? game.white : game.black;
                 return (
-                  <div key={c} className={`rounded-md p-2.5 ${c === game.userColor ? "bg-zinc-800/80 ring-1 ring-sky-700/60" : "bg-zinc-800/40"}`}>
+                  <div key={c} className={`rounded-xl p-3 border ${c === game.userColor ? "bg-violet-500/10 border-violet-400/30" : "bg-white/[0.03] border-white/5"}`}>
                     <div className="flex items-baseline justify-between">
                       <span className="text-sm truncate">{c === "w" ? "♔" : "♚"} {pl.username}</span>
-                      <span className="text-lg font-bold">{analysis.accuracy[c]}<span className="text-xs text-zinc-500 font-normal ml-0.5">acc</span></span>
+                      <span className="font-display text-2xl font-semibold">{analysis.accuracy[c]}<span className="text-xs text-zinc-500 font-normal ml-0.5">acc</span></span>
                     </div>
                     <div className="flex gap-2 mt-1 text-xs">
                       {(["blunder", "mistake", "inaccuracy"] as const).map((k) => (
@@ -528,19 +528,19 @@ export default function ReviewClient({ username, id }: { username: string; id: s
             </div>
           )}
           <div className="flex flex-wrap gap-4 text-sm text-zinc-400">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={useAI} onChange={(e) => { setUseAI(e.target.checked); if (moment) coach(moment, e.target.checked, false); }} /> AI coach</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={quizFirst} onChange={(e) => setQuizPref(e.target.checked)} /> Quiz me first</label>
+            <Toggle checked={useAI} onChange={(v) => { setUseAI(v); if (moment) coach(moment, v, false); }}>AI coach</Toggle>
+            <Toggle checked={quizFirst} onChange={setQuizPref}>Quiz me first</Toggle>
           </div>
         </header>
 
         {analysis && (
           <section>
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs uppercase tracking-wide text-zinc-500">Your key moments ({mineMoments.length})</h2>
+              <h2 className="font-display text-lg font-semibold">Your key moments <span className="text-zinc-500 font-sans text-sm font-normal">{mineMoments.length}</span></h2>
               {mineMoments.length > 1 && momentIdx >= 0 && (
                 <div className="flex gap-1 text-sm">
-                  <button disabled={momentIdx <= 0} onClick={() => coach(mineMoments[momentIdx - 1])} className="px-2 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30">‹ prev</button>
-                  <button disabled={momentIdx >= mineMoments.length - 1} onClick={() => coach(mineMoments[momentIdx + 1])} className="px-2 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30">next ›</button>
+                  <button disabled={momentIdx <= 0} onClick={() => coach(mineMoments[momentIdx - 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">‹ prev</button>
+                  <button disabled={momentIdx >= mineMoments.length - 1} onClick={() => coach(mineMoments[momentIdx + 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">next ›</button>
                 </div>
               )}
             </div>
@@ -552,7 +552,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                 const st = CLASS_STYLE[pa.classification];
                 return (
                   <button key={p} onClick={() => coach(p)}
-                    className={`px-2.5 py-1 rounded text-sm border transition-colors ${moment === p ? "bg-zinc-700 border-zinc-500" : "bg-zinc-900 border-zinc-800 hover:border-zinc-600"}`}>
+                    className={`px-3 py-1.5 rounded-lg text-sm border transition-all ${moment === p ? "bg-white/10 border-violet-400/60 shadow-md shadow-violet-950/60" : "bg-zinc-900/60 border-white/5 hover:border-white/20 hover:-translate-y-0.5"}`}>
                     <span style={{ color: st.color }} className="font-bold mr-1">{st.symbol}</span>
                     {gp.moveNumber}{gp.color === "w" ? "." : "…"} {gp.san}
                     <span className="text-zinc-500 ml-1">−{Math.round(pa.winLoss)}%</span>
@@ -564,9 +564,9 @@ export default function ReviewClient({ username, id }: { username: string; id: s
         )}
 
         {moment && a && movePly && (
-          <section ref={coachRef} className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
+          <section ref={coachRef} className="panel p-5 space-y-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="text-lg font-semibold">
+              <h2 className="font-display text-2xl font-semibold">
                 {movePly.moveNumber}{movePly.color === "w" ? "." : "…"} {movePly.san}
                 <span className="ml-2 text-sm" style={{ color: CLASS_STYLE[a.classification].color }}>{CLASS_STYLE[a.classification].label}</span>
               </h2>
@@ -581,14 +581,14 @@ export default function ReviewClient({ username, id }: { username: string; id: s
             {!quizActive && (
               <>
                 {quiz?.attempt && (
-                  <p className={`text-sm rounded px-3 py-2 ${quiz.solved ? "bg-emerald-950/60 text-emerald-200" : "bg-zinc-800 text-zinc-300"}`}>
+                  <p className={`text-sm rounded-lg px-3 py-2 ${quiz.solved ? "bg-emerald-950/60 text-emerald-200" : "bg-zinc-800 text-zinc-300"}`}>
                     {quiz.solved ? `✓ You found ${quiz.attempt.san}${quiz.attempt.isBest ? ", the engine's top move" : ", a strong move"}.` : `You tried ${quiz.attempt.san}. Here's what the engine prefers.`}
                   </p>
                 )}
                 {explaining && <p className="text-sm text-zinc-400 animate-pulse">{useAI ? "Your coach is looking at the position…" : "Building explanation…"}</p>}
                 {expl && (
                   <div className="space-y-4 animate-[fadeUp_350ms_ease-out_both]">
-                    <p className="text-base font-medium text-zinc-100">{expl.headline}</p>
+                    <p className="font-display text-xl leading-snug text-white">{expl.headline}</p>
                     <Field title="What went wrong" text={expl.whatWentWrong} />
                     <Field title={`Why ${a.bestSan} is better`} text={expl.whyBestIsBetter} />
                     <Field title="The idea" text={expl.theIdea} />
@@ -597,20 +597,20 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
                     {expl.demo.length > 0 && (
                       <div className="space-y-2">
-                        <h3 className="text-xs uppercase tracking-wide text-zinc-500">Walk me through it</h3>
+                        <h3 className="text-xs uppercase tracking-[0.14em] text-zinc-500">Walk me through it</h3>
                         <div className="flex flex-wrap gap-2">
                           <button onClick={() => (touring ? stopAnim() : tour())}
-                            className={`px-3 py-1 rounded text-sm font-semibold ${touring ? "bg-sky-500 text-white" : "bg-sky-700 hover:bg-sky-600"}`}>
+                            className={`px-3.5 py-1.5 text-sm ${touring ? "rounded-lg font-semibold bg-violet-500 text-white" : "btn-primary"}`}>
                             {touring ? "❚❚ Stop" : "▶ Play the walkthrough"}
                           </button>
                           {expl.demo.map((s, i) => (
                             <button key={i} onClick={() => runStep(i)}
-                              className={`px-3 py-1 rounded text-sm transition-colors ${demo?.step === i ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>
+                              className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${demo?.step === i ? "bg-violet-500/25 border-violet-400/60 text-white" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>
                               {i + 1}. {s.line === "played" ? (s.plies <= 1 ? "Your move" : "What happens") : s.plies === 0 ? "The better move" : "Why it works"}
                             </button>
                           ))}
                           {!touring && demo?.step !== null && demo?.step !== undefined && demo.step < expl.demo.length - 1 && !playing && (
-                            <button onClick={() => runStep(demo.step! + 1)} className="px-3 py-1 rounded text-sm bg-sky-700 hover:bg-sky-600">Next step →</button>
+                            <button onClick={() => runStep(demo.step! + 1)} className="px-3 py-1.5 rounded-lg text-sm bg-violet-500 hover:bg-violet-400">Next step →</button>
                           )}
                         </div>
                       </div>
@@ -618,7 +618,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
                     <div className="grid sm:grid-cols-2 gap-3">
                       {lines.map((l) => (
-                        <div key={l.label} className={`rounded border p-3 text-sm ${l.label === "played" ? "border-red-900/70" : "border-emerald-900/70"}`}>
+                        <div key={l.label} className={`rounded-xl border p-3.5 text-sm bg-gradient-to-b ${l.label === "played" ? "border-red-500/25 from-red-500/[0.07]" : "border-emerald-500/25 from-emerald-500/[0.07]"} to-transparent`}>
                           <div className="flex justify-between mb-1">
                             <button className="font-semibold hover:underline" onClick={() => scrubTo(0, l.label)}>{LINE_TITLE[l.label]}</button>
                             <span className="text-zinc-400">{l.mate !== null ? `M${Math.abs(l.mate)}${l.mate > 0 ? "" : " against"}` : l.evalCp !== null ? `${l.evalCp > 0 ? "+" : ""}${(l.evalCp / 100).toFixed(1)}` : ""}</span>
@@ -626,7 +626,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                           <div className="flex flex-wrap gap-1 mb-2">
                             {l.san.map((m, i) => (
                               <button key={i} onClick={() => scrubTo(i + 1, l.label)}
-                                className={`px-1.5 rounded font-mono ${demo?.line === l.label && demo.plies === i + 1 ? "bg-sky-700" : "bg-zinc-800 hover:bg-zinc-700"}`}>{m}</button>
+                                className={`px-1.5 py-0.5 rounded-md font-mono transition-colors ${demo?.line === l.label && demo.plies === i + 1 ? "bg-violet-500 text-white" : "bg-white/5 hover:bg-white/10"}`}>{m}</button>
                             ))}
                           </div>
                           <ul className="text-xs text-zinc-400 space-y-0.5 list-disc pl-4">
@@ -637,7 +637,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      {expl.tags.map((t) => <span key={t} className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300">{TAG_LABEL[t] ?? t}</span>)}
+                      {expl.tags.map((t) => <span key={t} className="text-xs px-2.5 py-0.5 rounded-full bg-violet-500/10 border border-violet-400/20 text-violet-200">{TAG_LABEL[t] ?? t}</span>)}
                     </div>
 
                     <p className="text-xs text-zinc-500">
@@ -671,7 +671,7 @@ function QuizCard({ quiz, played, onRetry, onReveal, onNext }: { quiz: Quiz; pla
   return (
     <div className="space-y-3 animate-[fadeUp_300ms_ease-out_both]">
       {quiz.status === "asking" && (
-        <div className="rounded-lg bg-amber-400/10 border border-amber-400/40 p-3">
+        <div className="rounded-xl bg-gradient-to-br from-amber-400/15 to-amber-400/[0.03] border border-amber-400/40 p-4">
           <p className="font-semibold text-amber-200">Your move first</p>
           <p className="text-sm text-zinc-300 mt-1">
             You played <b>{played}</b> here and it cost you. Before the coach explains, find a better move: click or drag a piece on the board.
@@ -681,7 +681,7 @@ function QuizCard({ quiz, played, onRetry, onReveal, onNext }: { quiz: Quiz; pla
       )}
       {quiz.status === "checking" && <p className="text-sm text-zinc-400 animate-pulse">Stockfish is checking your move…</p>}
       {quiz.status === "tried" && at && (
-        <div className={`rounded-lg p-3 border ${quiz.solved ? "bg-emerald-950/50 border-emerald-700/60" : "bg-red-950/40 border-red-800/60"} ${quiz.solved ? "" : "animate-[shake_380ms_ease-in-out]"}`}>
+        <div className={`rounded-xl p-4 border ${quiz.solved ? "bg-emerald-950/50 border-emerald-700/60" : "bg-red-950/40 border-red-800/60"} ${quiz.solved ? "" : "animate-[shake_380ms_ease-in-out]"}`}>
           {quiz.solved ? (
             <p className="text-emerald-200"><b>{at.isBest ? "Spot on!" : "Good find!"}</b> {at.san} {at.isBest ? "is exactly what the engine plays." : `holds the position (only −${at.winLoss}% win chance).`}</p>
           ) : at.isPlayed ? (
@@ -692,12 +692,12 @@ function QuizCard({ quiz, played, onRetry, onReveal, onNext }: { quiz: Quiz; pla
         </div>
       )}
       <div className="flex gap-2">
-        {quiz.status === "tried" && !quiz.solved && <button onClick={onRetry} className="px-3 py-1.5 rounded bg-amber-500 text-zinc-950 font-semibold hover:bg-amber-400">Try again</button>}
-        <button onClick={onReveal} className={`px-3 py-1.5 rounded ${quiz.solved ? "bg-emerald-600 hover:bg-emerald-500 font-semibold" : "bg-zinc-800 hover:bg-zinc-700"}`}>
+        {quiz.status === "tried" && !quiz.solved && <button onClick={onRetry} className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-semibold hover:bg-amber-300 transition-colors">Try again</button>}
+        <button onClick={onReveal} className={`px-3.5 py-1.5 rounded-lg transition-colors ${quiz.solved ? "bg-emerald-500 text-zinc-950 hover:bg-emerald-400 font-semibold" : "bg-white/5 border border-white/10 hover:bg-white/10"}`}>
           {quiz.solved ? "See the explanation →" : quiz.tries >= 2 ? "Show me the answer" : "Skip, just explain it"}
         </button>
         {onNext && quiz.status === "tried" && (
-          <button onClick={onNext} className="px-3 py-1.5 rounded bg-violet-600 hover:bg-violet-500 font-semibold">Next puzzle →</button>
+          <button onClick={onNext} className="btn-primary px-3.5 py-1.5">Next puzzle →</button>
         )}
       </div>
       {quiz.status === "tried" && at?.puzzle && (
@@ -717,16 +717,16 @@ function clockAt(game: Game, idx: number, color: "w" | "b"): number | null {
 function PlayerRow({ name, rating, clock, you }: { name: string; rating: number; clock: number | null; you?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <span className={`truncate ${you ? "font-semibold" : ""}`}>{name} <span className="text-zinc-500">({rating})</span>{you && <span className="ml-1 text-xs text-sky-400">you</span>}</span>
-      {clock !== null && <span className="font-mono text-xs bg-zinc-800 px-1.5 py-0.5 rounded">{fmtClock(clock)}</span>}
+      <span className={`truncate ${you ? "font-semibold" : ""}`}>{name} <span className="text-zinc-500">({rating})</span>{you && <span className="ml-1.5 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200">you</span>}</span>
+      {clock !== null && <span className="font-mono text-xs bg-zinc-900/80 border border-white/10 px-2 py-0.5 rounded-md">{fmtClock(clock)}</span>}
     </div>
   );
 }
 
 function Field({ title, text, accent, personal }: { title: string; text: string; accent?: boolean; personal?: boolean }) {
   return (
-    <div className={accent ? "border-l-2 border-emerald-500 pl-3" : personal ? "border-l-2 border-violet-500 pl-3" : ""}>
-      <h3 className="text-xs uppercase tracking-wide text-zinc-500">{title}</h3>
+    <div className={accent ? "rounded-lg bg-emerald-500/[0.07] border-l-2 border-emerald-400 px-3 py-2" : personal ? "rounded-lg bg-violet-500/[0.08] border-l-2 border-violet-400 px-3 py-2" : ""}>
+      <h3 className={`text-xs uppercase tracking-[0.14em] mb-0.5 ${accent ? "text-emerald-300/80" : personal ? "text-violet-300/80" : "text-zinc-500"}`}>{title}</h3>
       <p className="text-sm text-zinc-200 leading-relaxed">{text}</p>
     </div>
   );
@@ -743,8 +743,8 @@ function MoveList({ game, analysis, idx, onPick, onCoach }: { game: Game; analys
   for (let i = 0; i < game.plies.length; i += 2) rows.push([game.plies[i], game.plies[i + 1]]);
   return (
     <section>
-      <h2 className="text-xs uppercase tracking-wide text-zinc-500 mb-2">Moves</h2>
-      <div ref={ref} className="relative grid grid-cols-[2.5rem_1fr_1fr] text-sm max-h-72 overflow-y-auto rounded border border-zinc-800">
+      <h2 className="font-display text-lg font-semibold mb-2">Moves</h2>
+      <div ref={ref} className="panel relative grid grid-cols-[2.5rem_1fr_1fr] text-sm max-h-72 overflow-y-auto p-1">
         {rows.map(([w, b]) => (
           <div key={w.ply} className="contents">
             <span className="text-zinc-500 px-2 py-0.5">{w.moveNumber}.</span>
@@ -755,7 +755,7 @@ function MoveList({ game, analysis, idx, onPick, onCoach }: { game: Game; analys
               const bad = ["inaccuracy", "mistake", "blunder"].includes(a.classification);
               return (
                 <button key={p.ply} data-ply={p.ply} onClick={() => (bad && p.color === game.userColor ? onCoach(p.ply) : onPick(p.ply))}
-                  className={`text-left px-2 py-0.5 hover:bg-zinc-800 ${idx === p.ply ? "bg-zinc-700" : ""}`}>
+                  className={`text-left px-2 py-0.5 rounded-md transition-colors hover:bg-white/10 ${idx === p.ply ? "bg-violet-500/30 text-white" : ""}`}>
                   {p.san}
                   {bad || a.classification === "best" ? <span className="ml-1 text-xs font-bold" style={{ color: st.color }}>{st.symbol}</span> : null}
                 </button>
@@ -765,5 +765,17 @@ function MoveList({ game, analysis, idx, onPick, onCoach }: { game: Game; analys
         ))}
       </div>
     </section>
+  );
+}
+
+function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label className="flex items-center gap-2.5 cursor-pointer select-none hover:text-zinc-200">
+      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className={`relative w-9 h-5 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-violet-400 ${checked ? "bg-violet-500" : "bg-zinc-700"}`}>
+        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : ""}`} />
+      </span>
+      {children}
+    </label>
   );
 }
