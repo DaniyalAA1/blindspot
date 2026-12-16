@@ -3,7 +3,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { openingFromEcoUrl, parseHeaders } from "./pgn";
-import type { Explanation, Game, GameAnalysis, PlayerProfile } from "./types";
+import type { Explanation, Game, GameAnalysis, PlayerProfile, PositionEval } from "./types";
 
 const ROOT = path.join(process.cwd(), "data");
 
@@ -156,4 +156,31 @@ export async function recordPuzzle(username: string, gameId: string, ply: number
   all[key] = rec;
   await writeJson(path.join(userDir(username), "puzzles.json"), all);
   return rec;
+}
+
+// ---- Opening lab ----
+// Engine evaluations of repertoire positions, keyed by position + depth + lines, so re-scans are instant.
+export async function loadPositionCache(username: string): Promise<Record<string, PositionEval>> {
+  return (await readJson<Record<string, PositionEval>>(path.join(userDir(username), "positions.json"))) ?? {};
+}
+export async function savePositionCache(username: string, cache: Record<string, PositionEval>): Promise<void> {
+  await writeJson(path.join(userDir(username), "positions.json"), cache);
+}
+
+const reportFile = (u: string, color: string, family: string) =>
+  path.join(userDir(u), "openings", `${color === "w" ? "w" : "b"}-${family.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x"}.json`);
+export async function loadOpeningReport<T>(username: string, color: string, family: string): Promise<T | null> {
+  return readJson<T>(reportFile(username, color, family));
+}
+export async function saveOpeningReport(username: string, color: string, family: string, report: unknown): Promise<void> {
+  await writeJson(reportFile(username, color, family), report);
+}
+export async function listOpeningReports<T>(username: string): Promise<T[]> {
+  try {
+    const dir = path.join(userDir(username), "openings");
+    const files = (await fs.readdir(dir)).filter((f) => f.endsWith(".json"));
+    return (await Promise.all(files.map((f) => readJson<T>(path.join(dir, f))))).filter((x): x is Awaited<T> => !!x) as T[];
+  } catch {
+    return [];
+  }
 }

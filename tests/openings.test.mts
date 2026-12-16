@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { gameFromPgn } from "../src/lib/pgn";
+import {
+  buildRepertoire, findLeaks, findTrouble, mainLine, pathsFromRoot, positionKey, scorePct, type NodeReport,
+} from "../src/lib/openings";
+
+function game(moves: string, result: "1-0" | "0-1" | "1/2-1/2", id: string) {
+  const g = gameFromPgn(`[White "me"]\n[Black "opp"]\n[Result "${result}"]\n\n${moves} ${result}`, "me");
+  g.id = id;
+  g.opening = "Vienna Game";
+  return g;
+}
+
+const games = [
+  game("1. e4 e5 2. Nc3 Nf6 3. f4 d5", "1-0", "a"),
+  game("1. e4 e5 2. Nc3 Nf6 3. f4 d5", "0-1", "b"),
+  game("1. e4 e5 2. Nc3 Nc6 3. f4 exf4", "1-0", "c"),
+  game("1. e4 e5 2. Nc3 Nc6 3. Bc4 Nf6", "1/2-1/2", "d"),
+  // Transposition: 1.e4 Nc6 2.Nc3 e5 reaches the same position as 1.e4 e5 2.Nc3 Nc6.
+  game("1. e4 Nc6 2. Nc3 e5 3. f4 exf4", "0-1", "e"),
+];
+
+test("repertoire: counts, results and transpositions", () => {
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  assert.equal(rep.games, 5);
+  assert.equal(scorePct(rep), 50); // 2 wins, 1 draw, 2 losses
+  const root = rep.nodes[rep.root];
+  assert.equal(root.count, 5);
+  assert.equal(root.moves[0].san, "e4");
+  // After 1.e4 e5 2.Nc3 Nc6 / 1.e4 Nc6 2.Nc3 e5: one node, three games.
+  const afterNc6 = positionKey("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3");
+  assert.equal(rep.nodes[afterNc6].count, 3);
+  const f4 = rep.nodes[afterNc6].moves.find((m) => m.san === "f4")!;
+  assert.equal(f4.count, 2);
+  assert.deepEqual(f4.recent.sort(), ["c", "e"]);
+});
+
+test("main line follows the most played moves", () => {
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  assert.deepEqual(mainLine(rep).map((m) => m.san).slice(0, 3), ["e4", "e5", "Nc3"]);
+  const paths = pathsFromRoot(rep);
+  assert.equal(paths[rep.root].length, 0);
+});
+
+test("leaks: costly frequent moves; playable ones go last", () => {
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  const paths = pathsFromRoot(rep);
+  const afterNc6 = positionKey("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3");
+  const reports: Record<string, NodeReport> = {
+    [afterNc6]: {
+      key: afterNc6, fen: rep.nodes[afterNc6].fen, ply: 4, count: 3, score: 50, evalCp: 30, mate: null,
+      best: { san: "Nf3", uci: "g1f3", line: ["Nf3"] }, alternatives: [],
+      verdicts: [
+        { san: "f4", uci: "f2f4", count: 2, score: 50, winLoss: 12, classification: "mistake", isBest: false },
+        { san: "Bc4", uci: "f1c4", count: 1, score: 50, winLoss: 20, classification: "blunder", isBest: false },
+      ],
+    },
+  };
+  const leaks = findLeaks(rep, reports, paths);
+  assert.equal(leaks.length, 1, "a move played once is not a habit");
+  assert.equal(leaks[0].san, "f4");
+  assert.equal(leaks[0].cost, 24);
+  assert.equal(leaks[0].practical, false, "12% off is a real leak even with fine results");
+  reports[afterNc6].verdicts[0].winLoss = 6;
+  assert.equal(findLeaks(rep, reports, paths)[0].practical, true, "a small slip with normal results is playable");
+});
+
+test("trouble replies: opponent moves after which the player scores worse", () => {
+  // Make the ...Nf6 games mostly lost.
+  const more = [...games, game("1. e4 e5 2. Nc3 Nf6 3. f4 d5", "0-1", "f"), game("1. e4 e5 2. Nc3 Nf6 3. f4 d5", "0-1", "g")];
+  const rep = buildRepertoire(more, "w", "Vienna Game");
+  const trouble = findTrouble(rep, {}, pathsFromRoot(rep));
+  assert.ok(trouble.some((t) => t.san === "Nf6"), trouble.map((t) => t.san).join(","));
+  assert.ok(trouble.every((t) => t.score < t.baseline));
+});

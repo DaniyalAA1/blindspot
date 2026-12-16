@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
-import { hangingPieces, isDarkSquare, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
+import { hangingPieces, isDarkSquare, pawnBreaks, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
 import { classify, winPercent } from "../src/lib/analyze";
 import { openingFamily, openingFromEcoUrl, parseTimeControl, pliesFromPgn } from "../src/lib/pgn";
 
@@ -145,4 +145,18 @@ test("puzzle order: missed-and-due first, then new by cost, then solved-and-due"
   assert.equal(pickNextPuzzle(list, "g:5", now), freshBig);
   assert.equal(pickNextPuzzle([solvedLater, solvedDue], undefined, now), solvedDue);
   assert.equal(pickNextPuzzle([solvedLater], undefined, now), null);
+});
+
+test("pawn breaks: pushes that strike an enemy pawn", () => {
+  // Vienna after 1.e4 e5 2.Nc3 Nf6: f2-f4 hits e5; d2-d4 hits e5 too.
+  const fen = "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3";
+  const w = pawnBreaks(fen, "w");
+  assert.ok(w.includes("f2-f4"), w.join(","));
+  assert.ok(w.includes("d2-d4"), w.join(","));
+  assert.ok(!w.includes("a2-a4"));
+  // Black: ...d5 hits e4 (...f5 is blocked by the knight on f6).
+  const b = pawnBreaks(fen, "b");
+  assert.ok(b.includes("d7-d5"), b.join(","));
+  // The c-pawn is stuck behind the knight on c3.
+  assert.ok(!w.some((x) => x.startsWith("c2")));
 });

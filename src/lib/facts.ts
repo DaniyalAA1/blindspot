@@ -227,6 +227,39 @@ export function positionFacts(fen: string): PositionFacts {
   return { fen, turn: chess.turn() as Color, inCheck: chess.inCheck(), phase, w, b, openFiles, halfOpenFiles };
 }
 
+/**
+ * Pawn breaks: pushes (one square, or two from the starting rank) that would put a pawn where
+ * it attacks an enemy pawn. These are the levers most opening plans revolve around (f4 in the
+ * Vienna, c5 in the French, ...). Pins and safety are ignored: this says what is possible
+ * structurally, the engine says whether it is good. Returned as "f4-f5" style strings.
+ */
+export function pawnBreaks(fen: string, color: Color): string[] {
+  const chess = new Chess(fen);
+  const dir = color === "w" ? 1 : -1;
+  const startRank = color === "w" ? 2 : 7;
+  const out: string[] = [];
+  for (const from of SQUARES) {
+    const p = chess.get(from);
+    if (p?.type !== "p" || p.color !== color) continue;
+    const f = fileOf(from), r = rankOf(from);
+    const steps = r === startRank ? [1, 2] : [1];
+    for (const n of steps) {
+      const tr = r + dir * n;
+      if (tr < 1 || tr > 8) break;
+      if (chess.get(sq(f, r + dir * n))) break; // blocked (also blocks the double step)
+      if (n === 2 && chess.get(sq(f, r + dir))) break;
+      const hits = [f - 1, f + 1].some((af) => {
+        const ar = tr + dir;
+        if (af < 0 || af > 7 || ar < 1 || ar > 8) return false;
+        const t = chess.get(sq(af, ar));
+        return t?.type === "p" && t.color === other(color);
+      });
+      if (hits) out.push(`${from}-${sq(f, tr)}`);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Lines: play out an engine line and describe what changed, from the mover's view.
 
