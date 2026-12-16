@@ -64,6 +64,7 @@ export default function OpeningLab({ username }: { username: string }) {
   const [coachBusy, setCoachBusy] = useState(false);
   const [coachErr, setCoachErr] = useState<string | null>(null);
   const [showPlayable, setShowPlayable] = useState(false);
+  const [bulk, setBulk] = useState<{ name: string; i: number; n: number } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -278,6 +279,20 @@ export default function OpeningLab({ username }: { username: string }) {
     setReport({ ...report, ideas: report.ideas ? { ...report.ideas, coach: d.coach } : null });
   };
 
+  // Scan every favourite that has no report yet, one after another, without leaving the current one.
+  const scanAll = async () => {
+    const todo = (favs ?? []).filter((o) => !o.scanned || o.scanned.stale);
+    for (const [i, o] of todo.entries()) {
+      setBulk({ name: `${o.family} as ${sideName(o.color)}`, i: i + 1, n: todo.length });
+      const res = await fetch("/api/openings/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, color: o.color, family: o.family }) });
+      if (res.ok) await readNdjson(res, () => {});
+    }
+    setBulk(null);
+    const d = await fetch(`/api/openings?username=${encodeURIComponent(username)}`).then((r) => r.json());
+    setFavs(d.openings ?? []);
+  };
+  const unscanned = (favs ?? []).filter((o) => !o.scanned || o.scanned.stale).length;
+
   const realLeaks = report?.leaks.filter((l) => !l.practical) ?? [];
   const playable = report?.leaks.filter((l) => l.practical) ?? [];
 
@@ -297,6 +312,14 @@ export default function OpeningLab({ username }: { username: string }) {
       {favs && favs.length === 0 && <p className="panel p-5 text-zinc-400">Import some games first: the lab needs at least 5 games in an opening.</p>}
       {favs && favs.length > 0 && (
         <div className="space-y-3">
+          {(unscanned > 0 || bulk) && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <button onClick={scanAll} disabled={!!bulk || !!progress} className="px-3.5 py-1.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-50">
+                {bulk ? `Scanning ${bulk.name} (${bulk.i}/${bulk.n})…` : `⚙ Scan all my openings (${unscanned} to go)`}
+              </button>
+              <span className="text-xs text-zinc-500">Scanned openings feed your improvement plan and the repertoire check on every game review.</span>
+            </div>
+          )}
           {(["w", "b"] as const).map((c) => favs.some((o) => o.color === c) && (
             <div key={c} className="flex flex-wrap items-center gap-2">
               <span className="w-20 text-xs uppercase tracking-[0.14em] text-zinc-500">As {sideName(c)}</span>

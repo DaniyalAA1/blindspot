@@ -56,14 +56,17 @@
     leak (spaced repetition via `puzzles.json`, key `op-...`).
 - **Your highest-ROI fixes** (player page, `src/lib/plan.ts`): ranked by points at stake: opening leaks, weakest
   frequent opening, losses on time (with pace per phase), top mistake pattern, big unscanned openings.
+- **Repertoire check** (review page): flags moves where a game repeats a known leak (or avoids it), across
+  transpositions, with a "Drill it" link that opens the lab with that drill running (`?drill=<leak id>`).
+- **Scan all my openings** (lab): scans every favourite in turn so the plan and the repertoire check cover them all.
 
 ## Suggested next steps (in order)
 
 1. **Opening lab, round 2.**
-   - Show the review page's "this was a leak in your repertoire" when a game hits one.
    - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
-   - Clock data per opening: where you burn time in the opening.
-   - Scan all favourites in the background after an import.
+   - Clock data per opening: where you burn time in the opening (time losses are the top fix for heavy users).
+   - Scan favourites automatically after an import (today: the "Scan all" button).
+   - Progress over time: is a leak still being repeated in recent games? (repertoireHits per game, by date)
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
    Run it in a worker so the UI stays fast.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
