@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import RefreshBanner from "./RefreshBanner";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 export const BOARD_THEMES = [
   { id: "classic", name: "Moss", light: "#e8e4d4", dark: "#7c8b6f" },
@@ -66,6 +67,7 @@ export default function SiteHeader() {
           )}
         </div>
       </div>
+      <Suspense fallback={null}><RefreshBanner /></Suspense>
     </header>
   );
 }

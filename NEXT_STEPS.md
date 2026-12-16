@@ -80,6 +80,12 @@
   tested). Timed against the long-think line; the reveal shows what every candidate gives up and how many were
   fine. Fourth source in Today's training, its own round in the clock lab, an insight ("several moves were
   equally good in N% of your quiet long thinks") and a plan item.
+- **Auto-refresh after import** (`refreshPlan.ts` tested, `refresh.ts`, `/api/refresh`): when an import adds
+  games, `after()` starts a background refresh of only what the player already uses: engine-review the 5 newest
+  unreviewed games (if they review games), re-judge the clock report if older than the newest game, rescan
+  scanned openings whose game count changed. One job per player; progress saved in `data/<user>/refresh.json`;
+  a banner under the header shows progress on every player page, a summary when done ("Reviewed 5 new games:
+  32 new mistakes to train"), and Resume after a server restart. Pages reload their data when it ends.
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
@@ -87,7 +93,6 @@
 
 1. **Opening lab, round 2.**
    - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
-   - Auto-refresh after import: rescan openings and clock in the background so training stays current.
    - Scan favourites automatically after an import (today: the "Scan all" button).
    - Leak trend over longer windows (a chart of repeats per month), now that each leak has a 30-day trend.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.

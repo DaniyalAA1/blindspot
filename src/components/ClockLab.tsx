@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { REFRESHED } from "./RefreshBanner";
 import TrainRunner from "./TrainRunner";
 import type { ClockReport, JudgedThink, ThinkStats } from "@/lib/clock";
 import type { TrainItem } from "@/lib/training";
@@ -27,6 +28,13 @@ export default function ClockLab({ username }: { username: string }) {
   const [loaded, setLoaded] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const on = () => setVersion((v) => v + 1);
+    window.addEventListener(REFRESHED, on);
+    return () => window.removeEventListener(REFRESHED, on);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -37,7 +45,7 @@ export default function ClockLab({ username }: { username: string }) {
       setLoaded(true);
     });
     return () => { alive = false; };
-  }, [username]);
+  }, [username, version]);
 
   const scan = async (games: number) => {
     setError(null);

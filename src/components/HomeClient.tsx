@@ -1,4 +1,5 @@
 "use client";
+import { REFRESH_STARTED } from "./RefreshBanner";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -32,7 +33,10 @@ export default function HomeClient() {
     let ok = false;
     await readNdjson(res, (m) => {
       if (m.type === "progress") setStatus(m.message as string);
-      if (m.type === "done") ok = true;
+      if (m.type === "done") {
+        ok = true;
+        if (m.refreshing) window.dispatchEvent(new Event(REFRESH_STARTED));
+      }
       if (m.type === "error") setStatus(`Error: ${m.message}`);
     });
     setBusy(false);

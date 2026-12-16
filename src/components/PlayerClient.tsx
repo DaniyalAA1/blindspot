@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import BlindspotTrainer from "./BlindspotTrainer";
 import ImprovementPlan from "./ImprovementPlan";
+import { REFRESHED, REFRESH_STARTED } from "./RefreshBanner";
 import type { PlayerProfile } from "@/lib/types";
 import { TAG_LABEL, readNdjson } from "@/lib/ui";
 
@@ -38,6 +39,12 @@ export default function PlayerClient({ username }: { username: string }) {
   const [version, setVersion] = useState(0);
   const [loadedVersion, setLoadedVersion] = useState(-1);
   const load = () => setVersion((v) => v + 1);
+  // The background refresh after an import changes reviews and the plan: reload when it ends.
+  useEffect(() => {
+    const on = () => setVersion((v) => v + 1);
+    window.addEventListener(REFRESHED, on);
+    return () => window.removeEventListener(REFRESHED, on);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -59,7 +66,10 @@ export default function PlayerClient({ username }: { username: string }) {
     if (!res.ok) return setStatus((await res.json()).error);
     await readNdjson(res, (m) => {
       if (m.type === "progress") setStatus(m.message as string);
-      if (m.type === "done") setStatus(`Up to date: ${m.total} games (${m.added} new).`);
+      if (m.type === "done") {
+        setStatus(`Up to date: ${m.total} games (${m.added} new).${m.refreshing ? " Updating your training in the background." : ""}`);
+        if (m.refreshing) window.dispatchEvent(new Event(REFRESH_STARTED));
+      }
       if (m.type === "error") setStatus(`Error: ${m.message}`);
     });
     load();

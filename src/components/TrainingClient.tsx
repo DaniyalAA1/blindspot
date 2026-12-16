@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import ImprovementPlan from "./ImprovementPlan";
+import { REFRESHED } from "./RefreshBanner";
 import TrainRunner, { SOURCE_STYLE } from "./TrainRunner";
 import type { Progress, TrainItem, TrainSource } from "@/lib/training";
 
@@ -34,6 +35,12 @@ export default function TrainingClient({ username }: { username: string }) {
     fetch(`/api/train?username=${encodeURIComponent(username)}`).then((r) => r.json()).then((d) => { if (alive) setSession(d); });
     return () => { alive = false; };
   }, [username]);
+
+  useEffect(() => {
+    const on = () => { load(true); setPlanVersion((v) => v + 1); };
+    window.addEventListener(REFRESHED, on);
+    return () => window.removeEventListener(REFRESHED, on);
+  }, [load]);
 
   const totalWeight = session ? SOURCES.reduce((a, s) => a + session.weights[s], 0) : 0;
   const p = session?.progress;

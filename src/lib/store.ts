@@ -202,3 +202,11 @@ export async function appendTrainingLog(username: string, entry: unknown): Promi
   log.push(entry);
   await writeJson(path.join(userDir(username), "training-log.json"), log.slice(-5000));
 }
+
+// ---- Auto-refresh status (so any page can show progress, even after a reload) ----
+export async function loadRefreshStatus<T>(username: string): Promise<T | null> {
+  return readJson<T>(path.join(userDir(username), "refresh.json"));
+}
+export async function saveRefreshStatus(username: string, status: unknown): Promise<void> {
+  await writeJson(path.join(userDir(username), "refresh.json"), status);
+}
