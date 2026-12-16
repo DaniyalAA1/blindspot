@@ -102,3 +102,24 @@ export async function loadProfile(username: string): Promise<PlayerProfile | nul
 export async function saveProfile(username: string, p: PlayerProfile): Promise<void> {
   await writeJson(path.join(userDir(username), "profile.json"), p);
 }
+
+/** Players with local data, for quick links on the home page. */
+export async function listPlayers(): Promise<{ username: string; reviewed: number }[]> {
+  let dirs: string[] = [];
+  try {
+    dirs = await fs.readdir(ROOT);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const d of dirs) {
+    if (!/^[a-z0-9_-]+$/.test(d)) continue;
+    try {
+      await fs.access(path.join(ROOT, d, "games.json"));
+    } catch {
+      continue;
+    }
+    out.push({ username: d, reviewed: (await listAnalyzedIds(d)).length });
+  }
+  return out.sort((a, b) => b.reviewed - a.reviewed);
+}

@@ -15,11 +15,11 @@ does only what it is good at:
 | Layer | Job | Code |
 |---|---|---|
 | **Engine** | Stockfish 19 decides what is good: evals, best moves, lines | `src/lib/engine.ts`, `src/lib/analyze.ts` |
-| **Facts** | Code computes what is *true* about a position: material, hanging pieces, pawn structure (isolated/doubled/passed/backward), king shield, center control, weak squares by color, bishops, mobility; and what changes along each engine line | `src/lib/facts.ts` |
-| **Coach** | Claude turns the engine lines + verified facts + your history into a lesson and a board walkthrough. It is told never to invent moves, and its output is checked: demo steps are clamped to real engine lines, squares are validated, and any move it mentions that isn't in the lines is flagged in the UI | `src/lib/explain.ts` |
+| **Facts** | Code computes what is *true* about a position: material, hanging pieces, pins, skewers and forks, which pieces each side loses in a line, pawn structure (isolated/doubled/passed/backward), king shield, center control, weak squares by color, bishops, mobility; and what changes along each engine line | `src/lib/facts.ts` |
+| **Coach** | A free AI (Gemini free tier, else a local model, else rules) turns the engine lines + verified facts + your history into a lesson and a board walkthrough. It is told never to invent moves, and its output is checked: demo steps are clamped to real engine lines, squares are validated, and any move it mentions that isn't in the lines is flagged in the UI | `src/lib/explain.ts` |
 | **Profile** | Everything learned about the player: openings (grouped by family), results, how games end, time use by phase, time-trouble rate, and mistake-pattern tags from every reviewed game | `src/lib/profile.ts` |
 
-Without an API key, a **rules-based coach** builds explanations from the same facts,
+When no AI is available, a **rules-based coach** builds explanations from the same facts,
 with no AI involved. The UI always labels which one you're reading.
 
 ## Run it
@@ -68,11 +68,13 @@ moves come from Stockfish, facts from code, and every move it mentions is checke
 
 ## Pages
 
-- `/`: import from chess.com, or load the sample
-- `/player/<username>`: profile (record, how games end, time usage, mistake patterns, openings) + game list
-- `/review/<username>/<gameId>`: the review. Board, eval bar and graph, your time per move,
-  key moments ranked by cost, coach panel, step-by-step walkthrough, and a played-vs-best
-  line comparison with verified facts. Arrow keys step through the game.
+- `/`: import from chess.com, continue with an imported player, or load the sample; shows AI coach status
+- `/player/<username>`: **Train your blindspots** (your mistakes as puzzles, by pattern), profile (record,
+  how games end, time usage, mistake patterns, openings) and the game list
+- `/review/<username>/<gameId>[?ply=N]`: the review. An animated board (spring moves, captures fly to a tray,
+  pins/skewers/forks drawn, sounds), **your move first** quiz at each key moment, the coach's lesson, a
+  walkthrough you can autoplay, a line scrubber, eval graph with hover, time per move, and a played-vs-best
+  comparison. Keys: ← → step (the game, or the line being explored), space plays/pauses a line, Esc exits it.
 
 ## Scripts
 

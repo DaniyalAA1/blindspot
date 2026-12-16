@@ -142,9 +142,15 @@ export default function PlayerClient({ username }: { username: string }) {
                     </td>
                     <td>{o.color === "w" ? "White" : "Black"}</td>
                     <td>{o.games}</td>
-                    <td>
-                      <span className="text-emerald-400">{o.wins}</span>/<span className="text-zinc-400">{o.draws}</span>/<span className="text-red-400">{o.losses}</span>
-                      <span className="text-zinc-500 ml-2">{Math.round(((o.wins + o.draws / 2) / o.games) * 100)}%</span>
+                    <td className="py-1">
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-2 w-28 rounded overflow-hidden bg-zinc-800" title={`${o.wins} wins, ${o.draws} draws, ${o.losses} losses`}>
+                          <div className="bg-emerald-500" style={{ width: `${(o.wins / o.games) * 100}%` }} />
+                          <div className="bg-zinc-500" style={{ width: `${(o.draws / o.games) * 100}%` }} />
+                          <div className="bg-red-500" style={{ width: `${(o.losses / o.games) * 100}%` }} />
+                        </div>
+                        <span className="text-zinc-400 tabular-nums">{Math.round(((o.wins + o.draws / 2) / o.games) * 100)}%</span>
+                      </div>
                     </td>
                     <td><button className="text-xs text-sky-400" onClick={() => setOpening(o.name)}>show games</button></td>
                   </tr>

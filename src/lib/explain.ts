@@ -57,7 +57,7 @@ Hard rules, because a wrong explanation is worse than none:
 3. Never contradict the engine. If the best move's advantage is long-term (structure, king safety, piece activity), say so plainly instead of inventing a tactic.
 4. Speak to the player as "you". Use square names (e.g. "the d5 square") so they can find things on the board.
 5. Be concise: each text field is 1-4 short sentences. No headings, no bullet lists, no markdown.
-6. When the facts name a pin, skewer or fork, that tactic is the heart of the explanation: name it and the squares involved. When you say what is won or lost, use the "Pieces captured in this line" fact word for word (e.g. "your queen for a bishop"); never estimate material from the point count.
+6. When the facts name a pin, skewer or fork, that tactic is the heart of the explanation: name it and the squares involved. When you say what is won or lost, name exactly the pieces from the "Pieces captured in this line" fact, in natural words (e.g. "you lose your queen for a bishop"); never estimate material from the point count, and never quote the fact labels themselves.
 
 Field guide:
 - headline: one punchy sentence naming the core issue (e.g. "Qxd5 grabs a pawn but leaves your bishop on f4 hanging").
