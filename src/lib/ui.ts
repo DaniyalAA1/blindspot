@@ -104,3 +104,24 @@ export const TAG_LABEL: Record<string, string> = {
   "time-trouble": "Time trouble",
   positional: "Positional",
 };
+
+/** What each mistake pattern means, in one line, for the trainer. */
+export const TAG_HINT: Record<string, string> = {
+  "hung-piece": "A piece was left where it could simply be taken.",
+  "missed-tactic": "There was a tactic that won material, and it went unplayed.",
+  "allowed-tactic": "Your move let the opponent win material with a forcing sequence.",
+  "missed-mate": "You had a forced checkmate.",
+  "allowed-mate": "Your move allowed a forced checkmate.",
+  "premature-trade": "A trade that gave away your better pieces or your initiative.",
+  "king-safety": "Your king's shelter got weaker than it needed to be.",
+  "pawn-structure": "Your move left isolated, doubled or backward pawns.",
+  "center-control": "The better move fought harder for the center.",
+  "passive-pieces": "The better move kept your pieces active; yours got stuck.",
+  development: "Pieces were left at home while you made other moves.",
+  "dark-square-weakness": "Holes on the dark squares, with no dark bishop to guard them.",
+  "light-square-weakness": "Holes on the light squares, with no light bishop to guard them.",
+  rushed: "Moved very fast in a position that needed a second look.",
+  overthinking: "Spent a big chunk of your clock and still went wrong.",
+  "time-trouble": "Low on the clock, and the position paid for it.",
+  positional: "A quieter, long-term mistake: plans and placement.",
+};

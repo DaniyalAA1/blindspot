@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Board, { type BoardArrow, type BoardBadge } from "./Board";
 import EvalBar from "./EvalBar";
@@ -60,6 +61,7 @@ function readPref(key: string, fallback: boolean) {
 }
 
 export default function ReviewClient({ username, id }: { username: string; id: string }) {
+  const startPly = Number(useSearchParams().get("ply")) || null; // open a specific moment (from the trainer)
   const [game, setGame] = useState<Game | null>(null);
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -77,15 +79,31 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const [quizFirst, setQuizFirst] = useState(() => readPref("blindspot-quiz-first", true));
   const [muted, setMutedState] = useState(() => isMuted());
   const animRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const seqRef = useRef<ReturnType<typeof setTimeout> | null>(null); // walkthrough autoplay
+  const [touring, setTouring] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
+  const gameTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const coachRef = useRef<HTMLDivElement>(null);
 
   const orientation = game?.userColor === "b" ? "black" : "white";
   const n = game?.plies.length ?? 0;
 
-  const stopAnim = () => {
+  /** Stop only the line animation (a step finishing must not cancel the walkthrough tour). */
+  const stopLine = () => {
     if (animRef.current) clearInterval(animRef.current);
     animRef.current = null;
     setPlaying(false);
+  };
+  /** Stop every kind of playback. */
+  const stopAnim = () => {
+    stopLine();
+    if (seqRef.current) clearTimeout(seqRef.current);
+    seqRef.current = null;
+    if (gameTimer.current) clearInterval(gameTimer.current);
+    gameTimer.current = null;
+    setPlaying(false);
+    setTouring(false);
+    setAutoplay(false);
   };
 
   // ---- coach a move ----
@@ -115,7 +133,8 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   // Show the analysis and open the most costly mistake first.
   const receiveAnalysis = (a: GameAnalysis) => {
     setAnalysis(a);
-    if (a.keyMoments.length) coach(a.keyMoments[0]);
+    if (startPly && startPly >= 1 && startPly <= a.plies.length) coach(startPly);
+    else if (a.keyMoments.length) coach(a.keyMoments[0]);
   };
 
   const runAnalysis = async (force = false) => {
@@ -180,7 +199,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const lineOf = (label: LineView["label"] | undefined) => lines.find((l) => l.label === label);
 
   const animateTo = (base: Omit<Demo, "plies">, from: number, target: number, final?: Pick<Demo, "arrows" | "highlights">) => {
-    stopAnim();
+    stopLine();
     if (from >= target) return setDemo({ ...base, plies: target, ...(final ?? {}) });
     let k = from;
     setDemo({ ...base, plies: k, arrows: [], highlights: [] });
@@ -190,17 +209,51 @@ export default function ReviewClient({ username, id }: { username: string; id: s
       const done = k >= target;
       // Arrows appear once the moves have played out, so they match the board.
       setDemo((cur) => (cur ? { ...cur, plies: k, ...(done && final ? final : {}) } : cur));
-      if (done) stopAnim();
+      if (done) stopLine();
     }, STEP_MS);
   };
 
-  const runStep = (i: number) => {
-    if (!expl) return;
+  const runStep = (i: number, cur: Demo | null = demo): number => {
+    if (!expl) return 0;
     const s = expl.demo[i];
-    if (!s) return;
+    if (!s) return 0;
     // Continue from where the previous step left off when it's the same line.
-    const from = demo && demo.line === s.line && demo.plies <= s.plies ? demo.plies : 0;
+    const from = cur && cur.line === s.line && cur.plies <= s.plies ? cur.plies : 0;
     animateTo({ line: s.line, arrows: [], highlights: [], caption: s.caption, step: i }, from, s.plies, { arrows: s.arrows, highlights: s.highlight });
+    return Math.max(0, s.plies - from) * STEP_MS;
+  };
+
+  /** Play every walkthrough step in order, pausing on each so the caption can be read. */
+  const tour = () => {
+    if (!expl?.demo.length) return;
+    stopAnim();
+    setTouring(true);
+    let cur: Demo | null = null;
+    const go = (i: number) => {
+      const st = expl.demo[i];
+      if (!st) { seqRef.current = null; setTouring(false); return; }
+      const ms = runStep(i, cur);
+      cur = { line: st.line, plies: st.plies, arrows: [], highlights: [], caption: null, step: i };
+      const read = Math.min(6000, 1800 + st.caption.length * 35);
+      seqRef.current = setTimeout(() => go(i + 1), ms + read);
+    };
+    go(0);
+  };
+
+  /** Step through the game itself, one move a second, with sound. */
+  const toggleAutoplay = () => {
+    if (autoplay) return stopAnim();
+    stopAnim();
+    setDemo(null);
+    setQuiz((q) => (q && q.status !== "done" ? { ...q, status: "done" } : q));
+    let i = idx >= n ? 0 : idx;
+    setIdx(i);
+    setAutoplay(true);
+    gameTimer.current = setInterval(() => {
+      i++;
+      setIdx(i);
+      if (i >= n) stopAnim();
+    }, 1000);
   };
 
   const scrubTo = (plies: number, line = demo?.line) => {
@@ -395,7 +448,13 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </div>
         ) : (
           <div className="flex gap-2 justify-center">
-            {([["⏮", 0], ["◀", idx - 1], ["▶", idx + 1], ["⏭", n]] as const).map(([label, target]) => (
+            {([["⏮", 0], ["◀", idx - 1]] as const).map(([label, target]) => (
+              <button key={label} className="px-5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40" disabled={view.mode === "quiz"}
+                onClick={() => { stopAnim(); setIdx(Math.max(0, Math.min(n, target))); }}>{label}</button>
+            ))}
+            <button className={`px-5 py-1.5 rounded ${autoplay ? "bg-sky-600 hover:bg-sky-500" : "bg-zinc-700 hover:bg-zinc-600"}`} onClick={toggleAutoplay}
+              title="Play through the game">{autoplay ? "❚❚" : "⏵ play"}</button>
+            {([["▶", idx + 1], ["⏭", n]] as const).map(([label, target]) => (
               <button key={label} className="px-5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40" disabled={view.mode === "quiz"}
                 onClick={() => { stopAnim(); setIdx(Math.max(0, Math.min(n, target))); }}>{label}</button>
             ))}
@@ -412,7 +471,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </div>
         )}
 
-        {analysis && <EvalGraph plies={analysis.plies} current={idx} onSelect={(i) => { stopAnim(); setDemo(null); setIdx(i); }} focus={game.userColor} />}
+        {analysis && <EvalGraph plies={analysis.plies} moves={game.plies} current={idx} onSelect={(i) => { stopAnim(); setDemo(null); setIdx(i); }} focus={game.userColor} />}
         {progress && (
           <div className="text-sm text-zinc-300">
             Stockfish is analyzing… {progress.done}/{progress.total} positions
@@ -528,13 +587,17 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                       <div className="space-y-2">
                         <h3 className="text-xs uppercase tracking-wide text-zinc-500">Walk me through it</h3>
                         <div className="flex flex-wrap gap-2">
+                          <button onClick={() => (touring ? stopAnim() : tour())}
+                            className={`px-3 py-1 rounded text-sm font-semibold ${touring ? "bg-sky-500 text-white" : "bg-sky-700 hover:bg-sky-600"}`}>
+                            {touring ? "❚❚ Stop" : "▶ Play the walkthrough"}
+                          </button>
                           {expl.demo.map((s, i) => (
                             <button key={i} onClick={() => runStep(i)}
                               className={`px-3 py-1 rounded text-sm transition-colors ${demo?.step === i ? "bg-sky-600" : "bg-zinc-800 hover:bg-zinc-700"}`}>
                               {i + 1}. {s.line === "played" ? (s.plies <= 1 ? "Your move" : "What happens") : s.plies === 0 ? "The better move" : "Why it works"}
                             </button>
                           ))}
-                          {demo?.step !== null && demo?.step !== undefined && demo.step < expl.demo.length - 1 && !playing && (
+                          {!touring && demo?.step !== null && demo?.step !== undefined && demo.step < expl.demo.length - 1 && !playing && (
                             <button onClick={() => runStep(demo.step! + 1)} className="px-3 py-1 rounded text-sm bg-sky-700 hover:bg-sky-600">Next step →</button>
                           )}
                         </div>
