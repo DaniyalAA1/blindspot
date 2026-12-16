@@ -74,6 +74,12 @@
   first-try rate and last-2-weeks vs before per source, plus the ranked plan. Shared `TrainRunner` component.
 - **Clock lab v2**: Spot it fast runs in rounds of 10 from the due queue; long-think success month by month
   (`ClockReport.monthly`, report v2); plan gets a "Long thinks that don't find the move" item from the clock report.
+- **Pick a plan** (quiet-position trainer): quiet long thinks get Stockfish's top 3 (clock report v3), and
+  the ones that went wrong become multiple-choice positions: Stockfish's candidates plus the game move, each with
+  its idea from the new `moveIdea` fact (develop, pawn break, trade, defend, threat, restrict, activate...,
+  tested). Timed against the long-think line; the reveal shows what every candidate gives up and how many were
+  fine. Fourth source in Today's training, its own round in the clock lab, an insight ("several moves were
+  equally good in N% of your quiet long thinks") and a plan item.
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
@@ -82,7 +88,6 @@
 1. **Opening lab, round 2.**
    - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
    - Auto-refresh after import: rescan openings and clock in the background so training stays current.
-   - Quiet-position trainer: "pick the plan" drills for the quiet positions where most long thinks go.
    - Scan favourites automatically after an import (today: the "Scan all" button).
    - Leak trend over longer windows (a chart of repeats per month), now that each leak has a 30-day trend.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.

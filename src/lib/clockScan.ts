@@ -16,7 +16,8 @@ export const CLOCK_DEPTH = 12;
 const forMover = (w: number, c: Color) => (c === "w" ? w : 100 - w);
 
 async function judge(c: Candidate, evaluate: Awaited<ReturnType<typeof cachedEvaluator>>["evaluate"]): Promise<JudgedThink | null> {
-  const before = await evaluate(c.fen, CLOCK_DEPTH, 2);
+  // Quiet long thinks get Stockfish's top 3: the quiet trainer offers them as candidate plans.
+  const before = await evaluate(c.fen, CLOCK_DEPTH, c.kind === "quiet" && c.long ? 3 : 2);
   const top = before.lines[0];
   if (!top?.uci[0]) return null;
   const wBefore = forMover(evalWhiteWin(before), c.color);
@@ -35,9 +36,13 @@ async function judge(c: Candidate, evaluate: Awaited<ReturnType<typeof cachedEva
   const second = before.lines[1];
   const bestType = moveType(c.fen, top.uci[0], top.san[0]);
   const wSecond = second ? forMover(winPercent(second.cp, second.mate), c.color) : wBefore;
+  const r1 = (x: number) => Math.round(Math.max(0, x) * 10) / 10;
+  const lines = before.lines.filter((l) => l.uci[0]).map((l) => ({ san: l.san[0], uci: l.uci[0], winLoss: r1(wBefore - forMover(winPercent(l.cp, l.mate), c.color)) }));
   return {
     ...c,
-    winLoss: Math.round(Math.max(0, wBefore - wAfter) * 10) / 10,
+    winLoss: r1(wBefore - wAfter),
+    lines,
+    fine: lines.filter((l) => l.winLoss < 3).length,
     isBest: c.uci === top.uci[0],
     bestSan: top.san[0],
     bestUci: top.uci[0],

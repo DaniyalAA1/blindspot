@@ -8,5 +8,5 @@ export async function GET(req: NextRequest) {
   if (!username) return bad("Missing username");
   const size = Math.max(5, Math.min(30, Number(req.nextUrl.searchParams.get("size")) || 12));
   const only = req.nextUrl.searchParams.get("only");
-  return Response.json(await todaysTraining(username, size, only === "blindspot" || only === "opening" || only === "clock" ? only : null));
+  return Response.json(await todaysTraining(username, size, only === "blindspot" || only === "opening" || only === "clock" || only === "quiet" ? only : null));
 }

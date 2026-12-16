@@ -48,7 +48,7 @@ test("summary and insights compare long thinks with normal-speed moves", () => {
   const base = thinkCandidates(games, thinkThresholds(games), 200)[0];
   const j = (long: boolean, winLoss: number, opportunity: boolean, bestType: JudgedThink["bestType"]): JudgedThink => ({
     ...base, long, kind: "attack", winLoss, isBest: winLoss === 0, bestSan: bestType === "capture" ? "Nxe5" : "Re1",
-    bestUci: "a1a2", bestLine: [], onlyMove: false, opportunity, bestType,
+    bestUci: "a1a2", bestLine: [], onlyMove: false, opportunity, bestType, lines: [], fine: 1,
   });
   const judged = [
     ...Array.from({ length: 6 }, () => j(true, 20, true, "capture")),
@@ -58,7 +58,7 @@ test("summary and insights compare long thinks with normal-speed moves", () => {
   assert.equal(s.stats.opportunity.long.good, 0);
   assert.equal(s.stats.opportunity.normal.good, 6);
   assert.equal(s.cct.capture, 6);
-  const text = clockInsights({ version: 2, createdAt: 0, depth: 12, gamesScanned: 10, thresholds: {}, openings: [], ...s }).join(" ");
+  const text = clockInsights({ version: 3, createdAt: 0, depth: 12, gamesScanned: 10, thresholds: {}, openings: [], ...s }).join(" ");
   assert.match(text, /long thinks found it 0% .* normal-speed moves 100%/);
   assert.match(text, /6 captures/);
 });

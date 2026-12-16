@@ -24,8 +24,9 @@ test("session: slots follow cost, at least 2 per source, interleaved", () => {
     blindspot: Array.from({ length: 20 }, () => item("blindspot", 10)),
     opening: Array.from({ length: 20 }, () => item("opening", 10)),
     clock: Array.from({ length: 20 }, () => item("clock", 10)),
+    quiet: [],
   };
-  const s = buildSession(pools, { blindspot: 1, opening: 8, clock: 1 }, 12, NOW);
+  const s = buildSession(pools, { blindspot: 1, opening: 8, clock: 1, quiet: 3 }, 12, NOW);
   assert.equal(s.length, 12);
   const count = (src: TrainSource) => s.filter((x) => x.source === src).length;
   assert.equal(count("blindspot"), 2);
@@ -35,8 +36,8 @@ test("session: slots follow cost, at least 2 per source, interleaved", () => {
 });
 
 test("session: tops up from other sources when one runs dry, skips empty ones", () => {
-  const pools = { blindspot: [item("blindspot", 10)], opening: Array.from({ length: 20 }, () => item("opening", 10)), clock: [] };
-  const s = buildSession(pools, { blindspot: 5, opening: 1, clock: 5 }, 10, NOW);
+  const pools = { blindspot: [item("blindspot", 10)], opening: Array.from({ length: 20 }, () => item("opening", 10)), clock: [], quiet: [] };
+  const s = buildSession(pools, { blindspot: 5, opening: 1, clock: 5, quiet: 0 }, 10, NOW);
   assert.equal(s.length, 10);
   assert.equal(s.filter((x) => x.source === "blindspot").length, 1);
 });

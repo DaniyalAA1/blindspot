@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
-import { checksAndCaptures, hangingPieces, isDarkSquare, kingPressure, pawnBreaks, positionKind, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
+import { checksAndCaptures, moveIdea, hangingPieces, isDarkSquare, kingPressure, pawnBreaks, positionKind, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
 import { classify, winPercent } from "../src/lib/analyze";
 import { openingFamily, openingFromEcoUrl, parseTimeControl, pliesFromPgn } from "../src/lib/pgn";
 
@@ -178,4 +178,24 @@ test("checks and captures for the side to move", () => {
   assert.ok(checks.includes("Bxf7+") && checks.includes("Qxf7#"), checks.join(","));
   assert.ok(!checks.includes("Nxf7"), "a knight on f7 does not attack e8");
   assert.ok(captures.includes("Qxf7#") && captures.includes("Nxf7"), captures.join(","));
+});
+
+test("move idea: what a quiet move is for, from the board", () => {
+  const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  assert.equal(moveIdea(start, "g1f3")?.kind, "develop");
+  assert.equal(moveIdea(start, "e2e4")?.kind, "pawn");
+  // Vienna: 3.f4 hits e5, a pawn break.
+  const vienna = "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3";
+  assert.equal(moveIdea(vienna, "f2f4")?.kind, "pawn-break");
+  // Italian: castling.
+  const italian = "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+  assert.equal(moveIdea(italian, "e1g1")?.kind, "castle");
+  // Equal trade, and a capture that wins material.
+  assert.equal(moveIdea("4k3/8/8/3b4/8/5N2/8/4KB2 b - - 0 1", "d5f3")?.kind, "trade");
+  assert.equal(moveIdea("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", "d1d5")?.kind, "capture");
+  // A rook stuck on a1 going to the open file gains squares.
+  const rook = "6k1/5ppp/8/8/8/8/PP3PPP/R5K1 w - - 0 1";
+  const idea = moveIdea(rook, "a1e1");
+  assert.ok(idea && ["improve", "restrict"].includes(idea.kind), JSON.stringify(idea));
+  assert.equal(moveIdea(start, "e2e5"), null, "illegal moves have no idea");
 });

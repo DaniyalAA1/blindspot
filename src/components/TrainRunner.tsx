@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import Board, { type BoardArrow } from "./Board";
 import { checksAndCaptures } from "@/lib/facts";
-import type { TrainItem, TrainSource } from "@/lib/training";
+import type { TrainChoice, TrainItem, TrainSource } from "@/lib/training";
 import { playUci } from "@/lib/ui";
 import { playSound, soundForSan } from "@/lib/sound";
 
@@ -12,6 +12,7 @@ export const SOURCE_STYLE: Record<TrainSource, { label: string; cls: string; dot
   blindspot: { label: "Your mistakes", cls: "bg-rose-500/15 text-rose-200 border-rose-400/30", dot: "bg-rose-400" },
   opening: { label: "Opening habits", cls: "bg-violet-500/15 text-violet-200 border-violet-400/30", dot: "bg-violet-400" },
   clock: { label: "Spot it fast", cls: "bg-amber-500/15 text-amber-200 border-amber-400/30", dot: "bg-amber-400" },
+  quiet: { label: "Pick a plan", cls: "bg-sky-500/15 text-sky-200 border-sky-400/30", dot: "bg-sky-400" },
 };
 
 export interface TrainResult { item: TrainItem; solved: boolean; secs: number; fast: boolean }
@@ -53,7 +54,9 @@ export default function TrainRunner({ username, items, onFinished, onRestart, re
       </div>
       {done
         ? <Summary results={results} onRestart={onRestart} restartLabel={restartLabel} />
-        : <Puzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} />}
+        : items[index].choices?.length
+          ? <ChoicePuzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} />
+          : <Puzzle key={items[index].id + index} username={username} item={items[index]} index={index} total={items.length} onResult={record} onNext={next} />}
     </div>
   );
 }
@@ -206,7 +209,7 @@ function Puzzle({ username, item, index, total, onResult, onNext }: {
 function Summary({ results, onRestart, restartLabel }: { results: TrainResult[]; onRestart?: () => void; restartLabel: string }) {
   const solved = results.filter((r) => r.solved).length;
   const timed = results.filter((r) => r.item.timeLimit !== null);
-  const by = (["blindspot", "opening", "clock"] as const).map((s) => ({ s, rs: results.filter((r) => r.item.source === s) })).filter((x) => x.rs.length);
+  const by = (["blindspot", "opening", "clock", "quiet"] as const).map((s) => ({ s, rs: results.filter((r) => r.item.source === s) })).filter((x) => x.rs.length);
   const missed = results.filter((r) => !r.solved);
   return (
     <section className="panel p-6 space-y-4 animate-[fadeUp_300ms_ease-out_both]">
@@ -232,4 +235,128 @@ function Summary({ results, onRestart, restartLabel }: { results: TrainResult[];
 
 function Chip({ san, best }: { san: string; best: boolean }) {
   return <span className={`inline-block font-mono text-xs px-1.5 py-0.5 rounded-md mr-1 mb-1 ${best ? "bg-emerald-500 text-zinc-950 font-bold" : "bg-white/5 text-zinc-300"}`}>{san}</span>;
+}
+
+/** "Pick a plan": a quiet position from the player's long thinks, with candidate moves and the idea behind each. */
+function ChoicePuzzle({ username, item, index, total, onResult, onNext }: {
+  username: string; item: TrainItem; index: number; total: number; onResult: (r: TrainResult) => void; onNext: () => void;
+}) {
+  const choices = item.choices!;
+  const limit = item.timeLimit ?? 15;
+  const [running, setRunning] = useState(false);
+  const [started, setStarted] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const [picked, setPicked] = useState<{ choice: TrainChoice; secs: number } | null>(null);
+  const [hover, setHover] = useState<TrainChoice | null>(null);
+
+  useEffect(() => {
+    if (!running || picked) return;
+    const t = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(t);
+  }, [running, picked]);
+
+  const elapsed = running ? (picked ? picked.secs : Math.max(0, (now - started) / 1000)) : 0;
+  const over = elapsed > limit;
+  const best = [...choices].sort((a, b) => a.winLoss - b.winLoss)[0];
+  const ok = (c: TrainChoice) => c.winLoss < 5;
+  const shownChoice = picked ? (hover ?? picked.choice) : hover;
+  const shown = picked ? playUci(item.fen, [picked.choice.uci]) : { fen: item.fen, last: null };
+  const arrows: BoardArrow[] = shownChoice ? [{ from: shownChoice.uci.slice(0, 2), to: shownChoice.uci.slice(2, 4), color: picked ? (ok(shownChoice) ? "green" : "red") : "blue" }] : [];
+  const fineCount = choices.filter(ok).length;
+
+  const pick = (c: TrainChoice) => {
+    if (picked || !running) return;
+    const secs = Math.max(0, (now - started) / 1000); // the ticking clock state, accurate to 0.1s
+    setPicked({ choice: c, secs });
+    playSound(ok(c) ? "good" : "bad");
+    onResult({ item, solved: ok(c), secs, fast: ok(c) && secs <= limit });
+    fetch("/api/train/judge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, id: item.id, fen: item.fen, uci: c.uci, first: true, secs }),
+    }).catch(() => {});
+  };
+
+  return (
+    <section className="panel relative overflow-hidden p-5 animate-[fadeUp_300ms_ease-out_both]">
+      <div className="absolute -top-24 -left-16 w-80 h-80 rounded-full bg-sky-600/15 blur-3xl pointer-events-none" />
+      <div className="relative grid lg:grid-cols-[minmax(280px,480px)_1fr] gap-6">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-zinc-300">{item.color === "w" ? "White" : "Black"} to move</span>
+            <span className={`font-mono text-2xl font-semibold tabular-nums ${picked ? (ok(picked.choice) && !over ? "text-emerald-300" : "text-zinc-300") : over ? "text-red-400" : "text-white"}`}>{elapsed.toFixed(1)}s</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div className={`h-full transition-[width] duration-100 ${over ? "bg-red-500" : "bg-gradient-to-r from-sky-400 to-emerald-400"}`} style={{ width: `${Math.min(100, (elapsed / limit) * 100)}%` }} />
+          </div>
+          <div className="relative">
+            <Board fen={shown.fen} orientation={item.color === "b" ? "black" : "white"} lastMove={shown.last} arrows={arrows} />
+            {!running && (
+              <div className="absolute inset-0 z-30 grid place-items-center rounded-lg bg-zinc-950/60 backdrop-blur-md">
+                <button onClick={() => { setRunning(true); setStarted(Date.now()); setNow(Date.now()); }} className="btn-primary px-6 py-3 text-lg">▶ Start the clock</button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-4 min-w-0">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className={`px-2 py-0.5 rounded-md border font-semibold ${SOURCE_STYLE.quiet.cls}`}>{SOURCE_STYLE.quiet.label}</span>
+              <span className="text-zinc-500">{index + 1} of {total}</span>
+              {item.puzzle && <span className="text-zinc-500">· seen {item.puzzle.attempts}×</span>}
+            </div>
+            <h2 className="font-display text-2xl font-semibold tracking-tight">{item.title}</h2>
+            <p className="text-sm text-zinc-300">{item.context}</p>
+            {!picked && <p className="text-sm text-zinc-400">Decide in under <b className="text-zinc-200">{limit}s</b>. Ask: what is my worst piece, and what does my opponent want? Hover a move to see it on the board.</p>}
+          </div>
+
+          <div className="grid gap-2">
+            {choices.map((c) => {
+              const mine = picked?.choice.uci === c.uci;
+              const played = item.playedUci === c.uci;
+              const tone = !picked ? "bg-white/[0.03] border-white/10 hover:border-sky-400/50 hover:bg-sky-500/10"
+                : ok(c) ? "bg-emerald-500/10 border-emerald-400/40" : "bg-red-500/[0.07] border-red-400/30";
+              return (
+                <button key={c.uci} onClick={() => pick(c)} onMouseEnter={() => setHover(c)} onMouseLeave={() => setHover(null)} disabled={!running || !!picked}
+                  className={`text-left rounded-xl border px-4 py-3 transition-colors ${tone} ${mine ? "ring-2 ring-white/40" : ""} disabled:cursor-default`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono font-semibold text-white">{c.san}</span>
+                    {picked && (
+                      <span className={`text-xs tabular-nums ${ok(c) ? "text-emerald-300" : "text-red-300"}`}>
+                        {c.uci === best.uci ? "best" : c.winLoss < 1 ? "as good" : `−${c.winLoss}%`}{ok(c) ? " ✓" : ""}
+                      </span>
+                    )}
+                  </div>
+                  {c.idea && <div className="text-sm text-zinc-400 mt-0.5">{c.idea}</div>}
+                  {picked && (mine || played) && (
+                    <div className="text-[11px] uppercase tracking-wider text-zinc-500 mt-1">{[mine && "your pick", played && "what you played in the game"].filter(Boolean).join(" · ")}</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {picked && (
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-3 text-sm">
+              <p className={ok(picked.choice) ? "text-emerald-100" : "text-red-100"}>
+                {ok(picked.choice)
+                  ? <><b>✓ {picked.choice.san}</b> keeps the position{picked.secs <= limit ? `, decided in ${picked.secs.toFixed(1)}s.` : `. It took ${picked.secs.toFixed(1)}s: aim for under ${limit}s.`}</>
+                  : <><b>{picked.choice.san}</b> gives up {picked.choice.winLoss}% win chance. Stockfish&apos;s choice was <b className="text-emerald-300">{best.san}</b>: {best.idea}.</>}
+              </p>
+              <p className="text-zinc-400">
+                {fineCount >= 2
+                  ? `${fineCount} of these moves were fine. In quiet positions you rarely need the one perfect move: rule out the ones that lose something, then play.`
+                  : "Only one move held here: the others each gave something away. Look for what the bad moves allow before you spend time comparing good ones."}
+              </p>
+              <div className="flex gap-2">
+                <button onClick={onNext} autoFocus className="btn-primary px-4 py-1.5 text-sm">{index + 1 < total ? "Next position →" : "See how you did →"}</button>
+                {item.gameHref && <Link href={item.gameHref} className="px-3 py-1.5 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">Open the game</Link>}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }

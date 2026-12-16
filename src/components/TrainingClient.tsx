@@ -11,11 +11,12 @@ interface Session {
   available: Record<TrainSource, number>;
   progress: Progress;
 }
-const SOURCES: TrainSource[] = ["opening", "blindspot", "clock"];
+const SOURCES: TrainSource[] = ["opening", "blindspot", "clock", "quiet"];
 const SETUP: Record<TrainSource, { text: string; href: (u: string) => string }> = {
   blindspot: { text: "Review a few games to add your own mistakes", href: (u) => `/player/${u}` },
   opening: { text: "Scan your openings to add your opening habits", href: (u) => `/openings/${u}` },
   clock: { text: "Analyze your long thinks to add Spot it fast", href: (u) => `/clock/${u}` },
+  quiet: { text: "Analyze your long thinks to add Pick a plan", href: (u) => `/clock/${u}` },
 };
 
 export default function TrainingClient({ username }: { username: string }) {
@@ -141,8 +142,8 @@ function ProgressCard({ progress }: { progress: Progress }) {
           );
         })}
       </div>
-      <div className="grid sm:grid-cols-3 gap-3">
-        {(["opening", "blindspot", "clock"] as const).map((s) => {
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {SOURCES.map((s) => {
           const b = progress.bySource[s];
           if (!b.n) return null;
           const delta = b.recentRate !== null && b.earlierRate !== null ? b.recentRate - b.earlierRate : null;

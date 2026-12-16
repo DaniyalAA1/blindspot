@@ -3,8 +3,11 @@
 // habits, missed strong moves under the clock), and how the player is trending.
 import type { Color } from "./types";
 
-export type TrainSource = "blindspot" | "opening" | "clock";
-export const SOURCES: TrainSource[] = ["blindspot", "opening", "clock"];
+export type TrainSource = "blindspot" | "opening" | "clock" | "quiet";
+export const SOURCES: TrainSource[] = ["blindspot", "opening", "clock", "quiet"];
+
+/** A candidate move in a "pick a plan" position: its idea (from facts.ts) and what it gives up (Stockfish). */
+export interface TrainChoice { san: string; uci: string; idea: string; winLoss: number }
 
 export interface PuzzleState { attempts: number; solved: number; streak: number; lastSeen: number; due: number }
 
@@ -20,6 +23,8 @@ export interface TrainItem {
   timeLimit: number | null; // seconds, for clock positions
   gameHref: string | null;
   puzzle: PuzzleState | null;
+  choices?: TrainChoice[]; // "pick a plan" positions are multiple choice instead of a move on the board
+  playedUci?: string; // what the player chose in the game
 }
 
 /** Positions ready to train: misses that are due first, then new ones (costliest first), then due reviews. */
@@ -39,7 +44,7 @@ export function buildSession(pools: Record<TrainSource, TrainItem[]>, weights: R
   const live = SOURCES.filter((s) => ready[s].length && weights[s] > 0);
   if (!live.length) return [];
   const total = live.reduce((a, s) => a + weights[s], 0);
-  const quota: Record<TrainSource, number> = { blindspot: 0, opening: 0, clock: 0 };
+  const quota: Record<TrainSource, number> = { blindspot: 0, opening: 0, clock: 0, quiet: 0 };
   for (const s of live) quota[s] = Math.min(ready[s].length, Math.max(2, Math.round((size * weights[s]) / total)));
   // Trim the biggest quotas if the minimums overshot; top up from whatever has positions left.
   let used = live.reduce((a, s) => a + quota[s], 0);

@@ -645,3 +645,69 @@ export function summarizeSide(s: SideFacts) {
     weakSquares: s.weakSquares,
   };
 }
+
+// ---- What a move is for (quiet-position trainer) ----
+export type MoveIdeaKind =
+  | "mate" | "check" | "capture" | "trade" | "castle" | "defend" | "threat"
+  | "pawn-break" | "restrict" | "improve" | "develop" | "king" | "pawn" | "reposition";
+export interface MoveIdea { kind: MoveIdeaKind; text: string }
+
+/**
+ * The idea behind a move, read off the board (no engine, no AI): what it captures, defends, attacks,
+ * opens, or how much it activates the piece. The first idea that applies wins.
+ */
+export function moveIdea(fen: string, uci: string): MoveIdea | null {
+  const before = new Chess(fen);
+  const me = before.turn() as Color;
+  const them = other(me);
+  const after = new Chess(fen);
+  let mv;
+  try {
+    mv = after.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  } catch {
+    return null;
+  }
+  const piece = NAME[mv.piece];
+  if (mv.san.includes("#")) return { kind: "mate", text: "checkmate" };
+  if (mv.san.includes("+")) return { kind: "check", text: `checks the king with the ${piece}` };
+  if (mv.captured) {
+    const gain = VALUE[mv.captured] - VALUE[mv.piece];
+    return gain === 0 && mv.piece !== "p"
+      ? { kind: "trade", text: `trades ${mv.piece === mv.captured ? `${NAME[mv.piece]}s` : `the ${piece} for the ${NAME[mv.captured]}`}` }
+      : { kind: "capture", text: `takes the ${NAME[mv.captured]} on ${mv.to}` };
+  }
+  if (mv.flags.includes("k") || mv.flags.includes("q")) return { kind: "castle", text: "castles: king to safety, rook into play" };
+
+  const looseBefore = hangingPieces(before, me);
+  const looseAfter = hangingPieces(after, me);
+  const saved = looseBefore.find((p) => p.square !== mv.from && !looseAfter.some((q) => q.square === p.square));
+  if (saved) return { kind: "defend", text: `covers the loose ${NAME[saved.piece]} on ${saved.square}` };
+  if (looseBefore.some((p) => p.square === mv.from) && !looseAfter.some((p) => p.square === mv.to)) {
+    return { kind: "defend", text: `moves the attacked ${piece} to safety` };
+  }
+
+  if (mv.piece === "p" && pawnBreaks(fen, me).includes(`${mv.from}-${mv.to}`)) {
+    return { kind: "pawn-break", text: `pawn break: ${mv.to} challenges their pawn chain and opens lines` };
+  }
+
+  const targetsBefore = hangingPieces(before, them).map((p) => p.square);
+  const target = hangingPieces(after, them).find((p) => !targetsBefore.includes(p.square) && after.attackers(p.square as Square, me).includes(mv.to as Square));
+  if (target) return { kind: "threat", text: `attacks the ${NAME[target.piece]} on ${target.square}` };
+
+  const theirBefore = withTurn(fen, them)?.moves().length;
+  const theirAfter = after.moves().length;
+  const mobility = (c: Chess | null, s: string) => (c ? c.moves({ square: s as Square }).length : 0);
+  const pieceBefore = mobility(withTurn(fen, me), mv.from);
+  const pieceAfter = mobility(withTurn(after.fen(), me), mv.to);
+  const homeRank = me === "w" ? "1" : "8";
+  if ((mv.piece === "n" || mv.piece === "b") && mv.from[1] === homeRank) return { kind: "develop", text: `develops the ${piece}` };
+  if (theirBefore !== undefined && theirBefore - theirAfter >= 5) {
+    return { kind: "restrict", text: `restricts them: takes away ${theirBefore - theirAfter} of their moves` };
+  }
+  if (mv.piece !== "p" && mv.piece !== "k" && pieceAfter - pieceBefore >= 3) {
+    return { kind: "improve", text: `activates the ${piece}: from ${pieceBefore} squares to ${pieceAfter}` };
+  }
+  if (mv.piece === "k") return { kind: "king", text: "brings the king closer to the action" };
+  if (mv.piece === "p") return { kind: "pawn", text: `pawn to ${mv.to}: gains space` };
+  return { kind: "reposition", text: `reroutes the ${piece} to ${mv.to}` };
+}

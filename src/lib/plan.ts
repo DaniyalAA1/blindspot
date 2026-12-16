@@ -99,6 +99,19 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
     }
   }
 
+  // 3c. Quiet positions that eat the clock: long thinks where a plan would have done.
+  if (clock && clock.quiet.long >= 20 && clock.quietMisses.length >= 5) {
+    const q = clock.stats.quiet.long;
+    items.push({
+      kind: "clock",
+      title: "Quiet positions eat your clock",
+      detail: `${Math.round(q.secs / 60)} minutes of long thinks in quiet positions over ${clock.gamesScanned} games, ${q.mistakes} ending in a mistake. In ${Math.round((clock.quiet.manyGood / clock.quiet.long) * 100)}% of them several moves were about equally good. Practise picking a plan fast.`,
+      points: clock.quietMisses.reduce((a, m) => a + m.winLoss, 0) / 100 / 2,
+      href: `/clock/${u}`,
+      cta: "Pick a plan",
+    });
+  }
+
   // 4. The most frequent mistake pattern in reviewed games.
   const tags = Object.entries(profile.mistakeTags).filter(([t]) => TAG_TEXT[t]).sort((a, b) => b[1] - a[1]);
   if (profile.reviewedGames >= 3 && tags[0]) {

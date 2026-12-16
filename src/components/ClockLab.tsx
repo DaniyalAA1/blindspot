@@ -93,7 +93,10 @@ export default function ClockLab({ username }: { username: string }) {
             </section>
           )}
 
-          <SpotItFast username={username} />
+          <Round username={username} source="clock" title="Spot it fast"
+            blurb="Rounds of 10 positions from your games where a strong move was there and you missed it. Ones you missed before come first; solved ones come back later and later." />
+          <Round username={username} source="quiet" title="Pick a plan"
+            blurb="Quiet positions where you thought long and still went wrong. Pick from a few candidate moves, each with the idea behind it, against the clock. The skill: rule out what loses something, then play." />
           <LongThinkTrend monthly={report.monthly} />
 
           <section className="space-y-3">
@@ -183,21 +186,21 @@ export default function ClockLab({ username }: { username: string }) {
   );
 }
 
-/** Spot it fast: rounds of 10 of the player's missed strong moves, due ones first, timed against their long-think line. */
-function SpotItFast({ username }: { username: string }) {
+/** Rounds of 10 from one training source (due ones first): Spot it fast, or Pick a plan. */
+function Round({ username, source, title, blurb }: { username: string; source: "clock" | "quiet"; title: string; blurb: string }) {
   const [items, setItems] = useState<TrainItem[] | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let alive = true;
-    fetch(`/api/train?username=${encodeURIComponent(username)}&only=clock&size=10`).then((r) => r.json()).then((d) => { if (alive) setItems(d.items ?? []); });
+    fetch(`/api/train?username=${encodeURIComponent(username)}&only=${source}&size=10`).then((r) => r.json()).then((d) => { if (alive) setItems(d.items ?? []); });
     return () => { alive = false; };
-  }, [username, round]);
+  }, [username, round, source]);
   if (!items) return null;
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="font-display text-2xl font-semibold tracking-tight">Spot it fast</h2>
-        <p className="text-sm text-zinc-400">Rounds of 10 positions from your games where a strong move was there and you missed it. Ones you missed before come first; solved ones come back later and later.</p>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">{title}</h2>
+        <p className="text-sm text-zinc-400">{blurb}</p>
       </div>
       {items.length
         ? <TrainRunner key={round} username={username} items={items} onRestart={() => setRound((r) => r + 1)} restartLabel="Next round of 10" />

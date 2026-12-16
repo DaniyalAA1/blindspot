@@ -5,7 +5,7 @@ import { positionKind, type PositionKind } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
 import type { Color, Game } from "./types";
 
-export const CLOCK_REPORT_VERSION = 2;
+export const CLOCK_REPORT_VERSION = 3;
 const OPENING_MOVES = 10; // the player's first 10 moves count as "the opening" for clock purposes
 
 function median(xs: number[]): number {
@@ -149,6 +149,8 @@ export interface JudgedThink extends Candidate {
   // There was one clearly best move to find (10%+ better than the next) that keeps or wins the game.
   opportunity: boolean;
   bestType: "check" | "capture" | "threat" | "quiet"; // what the engine's move does
+  lines: { san: string; uci: string; winLoss: number }[]; // Stockfish's top moves, win chance each gives up
+  fine: number; // how many of those are within 3% of the best
 }
 
 export interface ThinkStats {
@@ -172,6 +174,10 @@ export interface ClockReport {
   // Month by month, positions with something to find (attack on the king, or one clear best move):
   // how often long thinks and normal-speed moves found a good move.
   monthly: { month: string; long: { n: number; good: number }; normal: { n: number; good: number } }[];
+  // Quiet long thinks: how many had at least two near-equal good moves (no single move to find),
+  // and the ones that went wrong, for the "pick a plan" trainer.
+  quiet: { long: number; manyGood: number };
+  quietMisses: JudgedThink[];
 }
 
 export function emptyStats(): ClockReport["stats"] {
@@ -179,7 +185,7 @@ export function emptyStats(): ClockReport["stats"] {
   return { attack: { long: z(), normal: z() }, defense: { long: z(), normal: z() }, quiet: { long: z(), normal: z() }, opportunity: { long: z(), normal: z() } };
 }
 
-export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "missedAttacks" | "cct" | "monthly"> {
+export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "missedAttacks" | "cct" | "monthly" | "quiet" | "quietMisses"> {
   const stats = emptyStats();
   const add = (s: ThinkStats, j: JudgedThink) => {
     s.n++;
@@ -203,8 +209,11 @@ export function summarize(judged: JudgedThink[]): Pick<ClockReport, "stats" | "m
     if (j.winLoss < 5) s.good++;
     months.set(month, m);
   }
+  const quietLong = judged.filter((j) => j.kind === "quiet" && j.long && j.lines.length >= 3);
   return {
     stats,
+    quiet: { long: quietLong.length, manyGood: quietLong.filter((j) => j.fine >= 2).length },
+    quietMisses: quietLong.filter((j) => j.winLoss >= 8 && !j.opportunity).sort((a, b) => b.winLoss - a.winLoss).slice(0, 60),
     monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
     missedAttacks: missedAttacks.slice(0, 60),
     cct: {
@@ -248,6 +257,9 @@ export function clockInsights(r: ClockReport): string[] {
     const name = sink.k === "quiet" ? "quiet positions, with no direct pressure on either king" : sink.k === "attack" ? "attacking positions" : "defensive positions";
     out.push(`Most of your thinking time goes into ${name}: ${Math.round(sink.secs / 60)} of ${Math.round(total / 60)} long-think minutes, ${sink.n} moves, ${sink.mistakes} of them mistakes.` +
       (sink.k === "quiet" ? " In quiet positions a sound plan beats an exact calculation: pick a plan, play the move that serves it, and save the minutes for sharp moments." : ""));
+  }
+  if (r.quiet.long >= 10) {
+    out.push(`In ${pct(r.quiet.manyGood, r.quiet.long)}% of your quiet long thinks, Stockfish had at least two moves within 3% of each other: there was no single move to find. In those positions, choose a plan, play a move that serves it, and keep your clock.`);
   }
   const c = r.cct;
   if (c.missed >= 3) {
