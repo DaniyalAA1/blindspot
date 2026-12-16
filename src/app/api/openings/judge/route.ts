@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const verdict = await judgeMove(username, fen, uci);
   if (!verdict) return bad("Illegal move");
   // Leak drills feed the same spaced repetition as the blindspot trainer.
-  const leak = typeof body.leak === "string" && /^op-[a-z0-9-]{1,80}$/.test(body.leak) ? body.leak : null;
+  const leak = typeof body.leak === "string" && /^(op|tm)-[a-z0-9-]{1,80}$/.test(body.leak) ? body.leak : null;
   const puzzle = leak && body.first !== false ? await recordPuzzle(username, leak, 0, verdict.isBest || verdict.winLoss < 5) : null;
   return Response.json({ ...verdict, puzzle });
 }

@@ -184,3 +184,11 @@ export async function listOpeningReports<T>(username: string): Promise<T[]> {
     return [];
   }
 }
+
+// ---- Clock lab ----
+export async function loadClockReport<T>(username: string): Promise<T | null> {
+  return readJson<T>(path.join(userDir(username), "clock.json"));
+}
+export async function saveClockReport(username: string, report: unknown): Promise<void> {
+  await writeJson(path.join(userDir(username), "clock.json"), report);
+}

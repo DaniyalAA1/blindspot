@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
-import { hangingPieces, isDarkSquare, pawnBreaks, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
+import { checksAndCaptures, hangingPieces, isDarkSquare, kingPressure, pawnBreaks, positionKind, lineOutcome, pawnStructure, positionFacts, tacticsOfMove } from "../src/lib/facts";
 import { classify, winPercent } from "../src/lib/analyze";
 import { openingFamily, openingFromEcoUrl, parseTimeControl, pliesFromPgn } from "../src/lib/pgn";
 
@@ -159,4 +159,23 @@ test("pawn breaks: pushes that strike an enemy pawn", () => {
   assert.ok(b.includes("d7-d5"), b.join(","));
   // The c-pawn is stuck behind the knight on c3.
   assert.ok(!w.some((x) => x.startsWith("c2")));
+});
+
+test("king pressure and position kind", () => {
+  // White queen h5, bishop c4 and knight g5 all bear down on f7 next to the black king: an attack.
+  const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p1NQ/2B1P3/8/PPPP1PPP/RNB1K2R w KQkq - 0 1";
+  const p = kingPressure(fen, "w");
+  assert.ok(p.pieces >= 3, JSON.stringify(p));
+  assert.equal(positionKind(fen), "attack");
+  // Same position with Black to move: Black is the one defending.
+  assert.equal(positionKind(fen.replace(" w ", " b ")), "defense");
+  assert.equal(positionKind("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"), "quiet");
+});
+
+test("checks and captures for the side to move", () => {
+  const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p1NQ/2B1P3/8/PPPP1PPP/RNB1K2R w KQkq - 0 1";
+  const { checks, captures } = checksAndCaptures(fen);
+  assert.ok(checks.includes("Bxf7+") && checks.includes("Qxf7#"), checks.join(","));
+  assert.ok(!checks.includes("Nxf7"), "a knight on f7 does not attack e8");
+  assert.ok(captures.includes("Qxf7#") && captures.includes("Nxf7"), captures.join(","));
 });

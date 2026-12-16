@@ -227,6 +227,66 @@ export function positionFacts(fen: string): PositionFacts {
   return { fen, turn: chess.turn() as Color, inCheck: chess.inCheck(), phase, w, b, openFiles, halfOpenFiles };
 }
 
+/** The king's square and its neighbours. */
+function kingZone(chess: Chess, color: Color): Square[] {
+  const k = SQUARES.find((s) => { const p = chess.get(s); return p?.type === "k" && p.color === color; });
+  if (!k) return [];
+  const out: Square[] = [];
+  for (let df = -1; df <= 1; df++)
+    for (let dr = -1; dr <= 1; dr++) {
+      const f = fileOf(k) + df, r = rankOf(k) + dr;
+      if (f >= 0 && f < 8 && r >= 1 && r <= 8) out.push(sq(f, r));
+    }
+  return out;
+}
+
+/**
+ * Pressure on a king: how many attacks the attacker's pieces (not pawns or king) make on the defender's king zone,
+ * and how many distinct pieces take part.
+ */
+export function kingPressure(fen: string, attacker: Color): { attacks: number; pieces: number } {
+  const chess = new Chess(fen);
+  const seen = new Set<string>();
+  let attacks = 0;
+  for (const z of kingZone(chess, other(attacker))) {
+    for (const a of chess.attackers(z, attacker)) {
+      const t = chess.get(a)?.type;
+      if (t === "p" || t === "k") continue;
+      attacks++;
+      seen.add(a);
+    }
+  }
+  return { attacks, pieces: seen.size };
+}
+
+export type PositionKind = "attack" | "defense" | "quiet";
+
+/**
+ * What kind of position the side to move faces: attacking (their pieces bear down on the enemy king),
+ * defending (the reverse), or quiet. Judged from the board only, before the engine says anything.
+ */
+export function positionKind(fen: string): PositionKind {
+  const mover = fen.split(" ")[1] === "b" ? "b" : "w";
+  const mine = kingPressure(fen, mover);
+  const theirs = kingPressure(fen, other(mover));
+  const hot = (p: { attacks: number; pieces: number }) => p.pieces >= 3 || (p.attacks >= 4 && p.pieces >= 2);
+  if (hot(mine) && mine.attacks >= theirs.attacks) return "attack";
+  if (hot(theirs)) return "defense";
+  return "quiet";
+}
+
+/** Every check and capture available to the side to move (SAN): the first moves to look at in a sharp position. */
+export function checksAndCaptures(fen: string): { checks: string[]; captures: string[] } {
+  const chess = new Chess(fen);
+  const checks: string[] = [];
+  const captures: string[] = [];
+  for (const m of chess.moves({ verbose: true })) {
+    if (m.san.includes("+") || m.san.includes("#")) checks.push(m.san);
+    if (m.captured) captures.push(m.san);
+  }
+  return { checks, captures };
+}
+
 /**
  * Pawn breaks: pushes (one square, or two from the starting rank) that would put a pawn where
  * it attacks an enemy pawn. These are the levers most opening plans revolve around (f4 in the
