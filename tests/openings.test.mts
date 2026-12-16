@@ -111,3 +111,16 @@ test("repertoire hits: a game that repeats a known leak, or avoids it", async ()
   // Practical (playable) leaks are not flagged.
   assert.equal(repertoireHits(games[2], [{ ...reports[0], leaks: [{ ...leak, practical: true }] }]).length, 0);
 });
+
+test("leak trends: recent repeats versus avoids", async () => {
+  const { leakTrends } = await import("../src/lib/openings");
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  const afterNc6 = positionKey("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3");
+  const leak = { key: afterNc6, uci: "f2f4", practical: false } as Parameters<typeof leakTrends>[1]["leaks"][number];
+  const now = Date.now();
+  const dated = games.map((g, i) => ({ ...g, endTime: Math.floor(now / 1000) - (i === 3 ? 90 : 1) * 86_400 })); // game "d" is old
+  const t = leakTrends(dated, { color: "w", family: "Vienna Game", leaks: [leak] }, 30, now).get(afterNc6 + "f2f4")!;
+  assert.equal(t.faced, 2, "games c and e reach it recently; d is too old");
+  assert.equal(t.repeated, 2);
+  void rep;
+});

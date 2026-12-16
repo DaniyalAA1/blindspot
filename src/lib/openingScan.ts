@@ -6,7 +6,7 @@ import { classify, evalWhiteWin, winPercent } from "./analyze";
 import { analysePosition, POOL } from "./engine";
 import { pawnBreaks, positionFacts } from "./facts";
 import {
-  OPENING_REPORT_VERSION, buildRepertoire, findLeaks, findStrengths, findTrouble, frequentPlayerNodes, mainLine,
+  OPENING_REPORT_VERSION, buildRepertoire, findLeaks, leakTrends, findStrengths, findTrouble, frequentPlayerNodes, mainLine,
   pathsFromRoot, positionKey, pruneRepertoire, scorePct,
   type MoveVerdict, type NodeReport, type OpeningIdeas, type OpeningReport, type Repertoire,
 } from "./openings";
@@ -127,7 +127,8 @@ export async function scanOpening(
   family: string,
   onProgress?: (done: number, total: number) => void,
 ): Promise<OpeningReport> {
-  const rep = buildRepertoire(await loadGames(username), color, family);
+  const allGames = await loadGames(username);
+  const rep = buildRepertoire(allGames, color, family);
   if (!rep.games) throw new Error(`No games found for ${family} as ${color === "w" ? "White" : "Black"}`);
   const paths = pathsFromRoot(rep);
   const { evaluate, flush } = await cachedEvaluator(username);
@@ -151,6 +152,10 @@ export async function scanOpening(
   onProgress?.(todo.length + 1, todo.length + 1);
   await flush();
 
+  const leaks = findLeaks(rep, reports, paths).slice(0, 15);
+  const trends = leakTrends(allGames, { color, family, leaks });
+  for (const l of leaks) l.trend = trends.get(l.key + l.uci);
+
   return {
     version: OPENING_REPORT_VERSION,
     color, family,
@@ -160,7 +165,7 @@ export async function scanOpening(
     mainLine: mainLine(rep).slice(0, 20).map((m) => ({
       ...m, verdict: reports[m.key]?.verdicts.find((v) => v.uci === m.uci) ?? null,
     })),
-    leaks: findLeaks(rep, reports, paths).slice(0, 15),
+    leaks,
     strengths: findStrengths(rep, reports, paths).slice(0, 6),
     trouble: findTrouble(rep, reports, paths).slice(0, 8),
     ideas,

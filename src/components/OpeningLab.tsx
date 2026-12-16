@@ -542,6 +542,13 @@ function LeakCard({ leak: l, rank, color, username, baseline, onShow, onDrill }:
           {l.scoreAfter >= baseline ? " (your opponents rarely punish it yet; stronger ones will)" : l.scoreAfter < baseline - 8 ? " (well below your usual)" : ""}
           {" · "}Stockfish&apos;s line: {l.bestLine.slice(0, 5).join(" ")}
         </p>
+        {l.trend && l.trend.faced > 0 && (
+          <p className={`text-xs font-medium ${l.trend.repeated === 0 ? "text-emerald-300" : l.trend.repeated === l.trend.faced ? "text-red-300" : "text-amber-300"}`}>
+            Last {l.trend.days} days: {l.trend.repeated === 0
+              ? `you avoided it all ${l.trend.faced} time${l.trend.faced === 1 ? "" : "s"} 👏`
+              : `you still played it ${l.trend.repeated} of ${l.trend.faced} time${l.trend.faced === 1 ? "" : "s"}`}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2 pt-1">
           <button onClick={onDrill} className="px-3 py-1 rounded-lg text-sm bg-violet-500 hover:bg-violet-400 font-semibold">🎯 Drill it</button>
           <button onClick={onShow} className="px-3 py-1 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">Show</button>

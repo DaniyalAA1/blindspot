@@ -155,7 +155,7 @@ export function pruneRepertoire(rep: Repertoire, keepMin = 2): Repertoire {
 
 // ---- Report shapes (filled in by openingScan.ts on the server, shown by the opening lab UI) ----
 
-export const OPENING_REPORT_VERSION = 1;
+export const OPENING_REPORT_VERSION = 2; // 2: leaks carry a 30-day trend
 
 export interface MoveVerdict {
   san: string;
@@ -198,6 +198,8 @@ export interface Leak {
   bestUci: string;
   bestLine: string[];
   recent: string[]; // game ids to review
+  // The last 30 days: how often the player reached this position and how often they still played the habit.
+  trend?: { faced: number; repeated: number; days: number };
 }
 
 export interface Trouble {
@@ -384,4 +386,24 @@ export function repertoireHits(game: Pick<Game, "userColor" | "plies">, reports:
     });
   }
   return hits;
+}
+
+/** For each leak, how the player handled its position in recent games (newest data wins over old habits). */
+export function leakTrends(games: Game[], report: Pick<OpeningReport, "color" | "family" | "leaks">, days = 30, now = Date.now()): Map<string, NonNullable<Leak["trend"]>> {
+  const since = now / 1000 - days * 86_400;
+  const out = new Map<string, NonNullable<Leak["trend"]>>();
+  for (const l of report.leaks) out.set(l.key + l.uci, { faced: 0, repeated: 0, days });
+  const byKey = new Map(report.leaks.map((l) => [l.key, l]));
+  for (const g of games) {
+    if (g.endTime < since || g.userColor !== report.color) continue;
+    for (const p of g.plies.slice(0, REP_MAX_PLY)) {
+      if (p.color !== report.color) continue;
+      const l = byKey.get(positionKey(p.fenBefore));
+      if (!l) continue;
+      const t = out.get(l.key + l.uci)!;
+      t.faced++;
+      if (p.uci === l.uci) t.repeated++;
+    }
+  }
+  return out;
 }

@@ -59,6 +59,8 @@
 - **Repertoire check** (review page): flags moves where a game repeats a known leak (or avoids it), across
   transpositions, with a "Drill it" link that opens the lab with that drill running (`?drill=<leak id>`).
 - **Scan all my openings** (lab): scans every favourite in turn so the plan and the repertoire check cover them all.
+- **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
+  already broken (faced 2+ times recently, never repeated).
 
 ## Suggested next steps (in order)
 
@@ -66,7 +68,7 @@
    - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
    - Clock data per opening: where you burn time in the opening (time losses are the top fix for heavy users).
    - Scan favourites automatically after an import (today: the "Scan all" button).
-   - Progress over time: is a leak still being repeated in recent games? (repertoireHits per game, by date)
+   - Leak trend over longer windows (a chart of repeats per month), now that each leak has a 30-day trend.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
    Run it in a worker so the UI stays fast.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish

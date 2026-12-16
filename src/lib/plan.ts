@@ -33,11 +33,13 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
 
   // 1. Opening habits that leak points, from engine-scanned openings.
   for (const r of reports) {
-    for (const l of r.leaks.filter((x) => !x.practical).slice(0, 2)) {
+    // Skip habits the player has already broken lately (faced it recently and never repeated it).
+    const live = r.leaks.filter((x) => !x.practical && !(x.trend && x.trend.faced >= 2 && x.trend.repeated === 0));
+    for (const l of live.slice(0, 2)) {
       items.push({
         kind: "leak",
         title: `${r.family}: ${numbered(l.path.length, l.san)} after ${l.path.length ? numbered(l.path.length - 1, l.path[l.path.length - 1].san) : "the start"}`,
-        detail: `You play ${l.san} here (${l.count} games); a habit worth breaking: it gives up ${l.winLoss}% win chance each time. Stockfish plays ${l.bestSan}.`,
+        detail: `You play ${l.san} here (${l.count} games); a habit worth breaking: it gives up ${l.winLoss}% win chance each time. Stockfish plays ${l.bestSan}.${l.trend?.faced ? ` Last ${l.trend.days} days: ${l.trend.repeated} of ${l.trend.faced} times.` : ""}`,
         points: (l.count * l.winLoss) / 100,
         href: `/openings/${u}?color=${r.color}&opening=${encodeURIComponent(r.family)}`,
         cta: "Drill it",
