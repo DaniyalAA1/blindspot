@@ -48,8 +48,8 @@ Several free models are tried in turn when one is overloaded (`GEMINI_MODEL` pin
 **Local model (Ollama).** Runs on your Mac, offline, no limits, nothing leaves the machine:
 
 ```bash
-ollama serve                         # keep running while you use Blindspot
 ollama pull qwen3.5:4b-q4_K_M        # once, ~3.3 GB; fits 8 GB of RAM
+# `npm run dev` starts `ollama serve` in the background if it is installed and not running
 # OLLAMA_MODEL=...  OLLAMA_HOST=...  (optional overrides in .env.local)
 ```
 
