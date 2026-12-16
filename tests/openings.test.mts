@@ -74,3 +74,19 @@ test("trouble replies: opponent moves after which the player scores worse", () =
   assert.ok(trouble.some((t) => t.san === "Nf6"), trouble.map((t) => t.san).join(","));
   assert.ok(trouble.every((t) => t.score < t.baseline));
 });
+
+test("coach guardrails: unknown moves, unknown breaks and advice against the engine are caught", async () => {
+  const { coachProblems, knownMoves } = await import("../src/lib/openingCoach");
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  const key = rep.root;
+  const report = {
+    tree: rep, leaks: [], trouble: [],
+    nodes: { [key]: { key, fen: rep.nodes[key].fen, ply: 0, count: 5, score: 50, evalCp: 30, mate: null, best: { san: "fxe5", uci: "f4e5", line: ["fxe5"] }, alternatives: [], verdicts: [] } },
+    ideas: { breaksYou: ["f2-f4"], breaksThem: ["d7-d5"], enginePlan: [] },
+  } as unknown as Parameters<typeof coachProblems>[1];
+  const known = knownMoves(report);
+  assert.deepEqual(coachProblems("Play f2-f4 and then Nc3.", report, known), []);
+  assert.deepEqual(coachProblems("Play Qf1 to defend.", report, known), ["Qf1"]);
+  assert.deepEqual(coachProblems("Push f4-f5 at once.", report, known), ["f4-f5"]);
+  assert.ok(coachProblems("Avoid fxe5 here.", report, known).includes("avoid fxe5"));
+});

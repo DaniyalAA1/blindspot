@@ -139,9 +139,15 @@ export default function OpeningLab({ username }: { username: string }) {
     let r = Math.random() * total;
     const pick = choices.find((m) => (r -= m.count) < 0) ?? choices[0];
     setDrill({ ...d, status: "opp" });
+    const j = d.judged;
+    const said = j ? (j.isBest ? `✓ ${j.san} is Stockfish's move. ` : j.winLoss < 5 ? `✓ ${j.san} is fine. ` : "") : "";
+    const share = Math.round((pick.count / total) * 100);
     timer.current = setTimeout(() => {
       playSound(soundForSan(pick.san));
-      setDrill({ ...d, path: [...d.path, { san: pick.san, uci: pick.uci }], status: "you", judged: null, tries: 0, note: null });
+      setDrill({
+        ...d, path: [...d.path, { san: pick.san, uci: pick.uci }], status: "you", judged: null, tries: 0,
+        note: `${said}They reply ${pick.san}: ${share}% of your opponents play that here. Your move.`,
+      });
     }, 550);
   }, [tree]);
 
@@ -196,7 +202,7 @@ export default function OpeningLab({ username }: { username: string }) {
         timer.current = setTimeout(() => setDrill((d) => (d && d.status === "feedback" ? { ...d, path: drill.path } : d)), 1100);
       }
       if (good && drill.kind === "line") {
-        timer.current = setTimeout(() => oppMove({ ...next, judged: null }), 1400);
+        timer.current = setTimeout(() => oppMove(next), 1400);
       } else if (good) {
         setDrill({ ...next, status: "done" });
       }
@@ -209,7 +215,7 @@ export default function OpeningLab({ username }: { username: string }) {
     const next: Drill = { ...drill, path: [...drill.path, { san: drill.judged.bestSan, uci: drill.judged.bestUci }], status: drill.kind === "leak" ? "done" : "feedback", judged: { ...drill.judged, san: drill.judged.bestSan, uci: drill.judged.bestUci, isBest: true, winLoss: 0, classification: "best" }, note: "Here's Stockfish's move." };
     playSound(soundForSan(drill.judged.bestSan));
     setDrill(next);
-    if (drill.kind === "line") timer.current = setTimeout(() => oppMove({ ...next, judged: null, note: null }), 1600);
+    if (drill.kind === "line") timer.current = setTimeout(() => oppMove(next), 1600);
   };
 
   // ---------- board decorations ----------
@@ -563,12 +569,12 @@ function CoachNotes({ coach, onRedo, busy }: { coach: NonNullable<NonNullable<Op
       <p className="font-display text-lg leading-snug text-white">{coach.summary}</p>
       <List title="Your plans" items={coach.yourPlans} tint="text-emerald-300/80" />
       <List title="What they aim for" items={coach.theirPlans} tint="text-amber-300/80" />
-      <List title="Watch out" items={coach.watchOut} tint="text-red-300/80" />
+      <List title="Watch out (from your games and Stockfish)" items={coach.watchOut} tint="text-red-300/80" />
       <p className="text-xs text-zinc-500">
         Written by {coach.source === "gemini" ? "Gemini" : coach.source === "ollama" ? "a local model" : "Claude"} ({coach.model}) from your games, Stockfish&apos;s verdicts and computed facts.{" "}
         <button onClick={onRedo} disabled={busy} className="underline hover:text-zinc-300">{busy ? "rewriting…" : "Rewrite"}</button>
       </p>
-      {coach.unverifiedMoves.length > 0 && <p className="text-xs text-amber-400">⚠ Mentions {coach.unverifiedMoves.join(", ")}, which are not in your games or the engine lines. Treat those parts with caution.</p>}
+      {coach.unverifiedMoves.length > 0 && <p className="text-xs text-amber-400/90">Removed statements that named {coach.unverifiedMoves.join(", ")}: not in your games or the engine lines, or contrary to Stockfish.</p>}
     </div>
   );
 }

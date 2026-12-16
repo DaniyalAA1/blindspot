@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import BlindspotTrainer from "./BlindspotTrainer";
+import ImprovementPlan from "./ImprovementPlan";
 import type { PlayerProfile } from "@/lib/types";
 import { TAG_LABEL, readNdjson } from "@/lib/ui";
 
@@ -102,7 +103,9 @@ export default function PlayerClient({ username }: { username: string }) {
       </header>
       {status && <p className="text-sm text-zinc-400">{status}</p>}
 
-      {profile && profile.reviewedGames > 0 && <BlindspotTrainer username={username} version={version} />}
+      {profile && profile.games > 0 && <ImprovementPlan username={username} version={version} />}
+
+      {profile && profile.reviewedGames > 0 && <div id="trainer"><BlindspotTrainer username={username} version={version} /></div>}
 
       {profile && profile.games > 0 && (
         <div className="grid md:grid-cols-3 gap-4">

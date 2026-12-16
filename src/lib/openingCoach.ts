@@ -9,7 +9,7 @@ const IdeasSchema = z.object({
   summary: z.string(),
   yourPlans: z.array(z.string()),
   theirPlans: z.array(z.string()),
-  watchOut: z.array(z.string()),
+  watchOut: z.array(z.string()), // ignored: rulesWatchOut() writes these from verified data
 });
 
 const SYSTEM = `You are Blindspot, a warm, concrete chess coach. A club player wants to KEEP playing their favourite opening but understand it better: its ideas, where they personally go wrong, and how to improve. You are given data from their own games and from Stockfish. It is all verified.
@@ -24,9 +24,9 @@ Fields:
 - summary: 2-3 sentences: what kind of game this opening gives them, how they score, and the single most valuable fix.
 - yourPlans: 2-4 short plans for their side in their typical position, each tied to a given break, file or piece.
 - theirPlans: 2-3 things opponents aim for (from the opponent's breaks and the trouble replies).
-- watchOut: 2-4 concrete, personal warnings drawn from the leaks and trouble replies, each naming the position by its moves and the better move.`;
+- watchOut: return an empty list (warnings are written from the data by code).`;
 
-function knownMoves(r: OpeningReport): Set<string> {
+export function knownMoves(r: OpeningReport): Set<string> {
   const known = new Set<string>();
   const add = (s: string | null | undefined) => s && known.add(s.replace(/[+#!?]/g, ""));
   for (const n of Object.values(r.tree.nodes)) for (const m of n.moves) add(m.san);
@@ -35,9 +35,48 @@ function knownMoves(r: OpeningReport): Set<string> {
   return known;
 }
 
+const numbered = (p: { san: string }[]) => p.map((m, i) => (i % 2 === 0 ? `${i / 2 + 1}.` : "") + m.san).join(" ");
+const moveAt = (index: number, san: string) => `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "..."}${san}`;
+
+/** Warnings written by code from the verified leaks and trouble replies: never left to the AI. */
+export function rulesWatchOut(r: OpeningReport): string[] {
+  const out: string[] = [];
+  for (const l of r.leaks.filter((x) => !x.practical).slice(0, 3)) {
+    out.push(`After ${numbered(l.path)}, you play ${moveAt(l.path.length, l.san)} (${l.count} games), which gives up ${l.winLoss}% win chance: Stockfish plays ${moveAt(l.path.length, l.bestSan)}.`);
+  }
+  for (const t of r.trouble.slice(0, 2)) {
+    const fix = t.usual && t.usual.winLoss >= 5 && t.bestSan
+      ? ` You usually answer ${t.usual.san}; Stockfish prefers ${t.bestSan}.`
+      : t.nextSlip ? ` Your answer is fine; the slip comes later, when you play ${t.nextSlip.san} instead of ${t.nextSlip.bestSan}.` : "";
+    out.push(`After ${numbered(t.path)}, you score ${Math.round(t.score)}% (${t.count} games) against ${Math.round(t.baseline)}% overall.${fix}`);
+  }
+  return out;
+}
+
+function rulesSummary(r: OpeningReport): string {
+  const top = r.leaks.find((l) => !l.practical);
+  return `You score ${Math.round(r.score)}% in ${r.games} games of the ${r.family} as ${r.color === "w" ? "White" : "Black"}.` +
+    (top ? ` Your costliest habit is ${top.san} after ${numbered(top.path)} (${top.count} games); ${top.bestSan} is the fix.` : " Stockfish found no costly habits in your frequent positions.");
+}
+
+/** Moves and pawn breaks a sentence names that are not in the data, plus advice that contradicts the engine. */
+export function coachProblems(text: string, r: OpeningReport, known: Set<string>): string[] {
+  const bad: string[] = [];
+  for (const m of text.match(PIECE_MOVE) ?? []) if (!known.has(m.replace(/[+#]/g, ""))) bad.push(m);
+  const breaks = new Set([...(r.ideas?.breaksYou ?? []), ...(r.ideas?.breaksThem ?? [])]);
+  for (const b of text.match(/\b[a-h][1-8]-[a-h][1-8]\b/g) ?? []) if (!breaks.has(b)) bad.push(b);
+  // "avoid fxe5", "do not play Nf3"... where that move is the engine's choice somewhere in the report.
+  const best = new Set(Object.values(r.nodes).map((n) => n.best.san.replace(/[+#]/g, "")));
+  const leaks = new Set(r.leaks.map((l) => l.san.replace(/[+#]/g, "")));
+  for (const m of text.matchAll(/\b(?:avoid|do not play|don't play|stop playing|never play|instead of)\s+([KQRBN]?[a-h]?x?[a-h][1-8]|O-O(?:-O)?)/gi)) {
+    if (best.has(m[1]) && !leaks.has(m[1])) bad.push(`avoid ${m[1]}`);
+  }
+  return bad;
+}
+
 export async function coachOpening(r: OpeningReport): Promise<NonNullable<OpeningIdeas["coach"]>> {
   const side = r.color === "w" ? "White" : "Black";
-  const ln = (p: { san: string }[]) => p.map((m, i) => (i % 2 === 0 ? `${i / 2 + 1}.` : "") + m.san).join(" ");
+  const ln = numbered;
   const payload = {
     opening: r.family, playsAs: side, games: r.games, score: `${r.score}% (${r.w}W ${r.d}D ${r.l}L)`,
     yourMainLine: r.mainLine.slice(0, 14).map((m) => `${m.san} (${m.count} games${m.verdict && m.verdict.winLoss >= 5 ? `, engine prefers another move: -${m.verdict.winLoss}% win chance` : ""})`),
@@ -62,8 +101,21 @@ export async function coachOpening(r: OpeningReport): Promise<NonNullable<Openin
     strengths: r.strengths.slice(0, 3).map((s) => `${ln(s.path)} ${s.san}: you play the engine's choice (${s.count} games)`),
   };
   const { data, source, model } = await askCoachJson(SYSTEM, `Coach me on my opening. Data:\n\n${JSON.stringify(payload, null, 1)}`, IdeasSchema);
-  const text = [data.summary, ...data.yourPlans, ...data.theirPlans, ...data.watchOut].join(" ");
   const known = knownMoves(r);
-  const unverifiedMoves = [...new Set((text.match(PIECE_MOVE) ?? []).map((m) => m.replace(/[+#]/g, "")).filter((m) => !known.has(m)))];
-  return { source, model, ...data, unverifiedMoves };
+  const flagged = new Set<string>();
+  // Keep only sentences that pass the checks; the warnings themselves always come from code.
+  const keep = (items: string[]) => items.filter((x) => {
+    const p = coachProblems(x, r, known);
+    p.forEach((b) => flagged.add(b));
+    return p.length === 0;
+  });
+  const summaryOk = coachProblems(data.summary, r, known).length === 0;
+  return {
+    source, model,
+    summary: summaryOk ? data.summary : rulesSummary(r),
+    yourPlans: keep(data.yourPlans),
+    theirPlans: keep(data.theirPlans),
+    watchOut: rulesWatchOut(r),
+    unverifiedMoves: [...flagged],
+  };
 }
