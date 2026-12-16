@@ -32,27 +32,32 @@ npm run dev            # http://localhost:3000
 Then enter your chess.com username (imports your full public history, with clock
 times) or click **try a sample Vienna game**.
 
-### Turn on the AI coach
+### Turn on the AI coach (free)
 
-Two providers; without either, a rules-based coach explains from engine facts only.
+The coach tries, in order: **Gemini free tier** → **a local model on your machine** →
+a rules-based coach that explains from engine facts only. Nothing here costs money.
 
 **Gemini (free tier).** Create a key at Google AI Studio and put it in `.env.local`:
 
 ```bash
-GEMINI_API_KEY=...             # free tier: rate-limited, and Google may use requests to improve its products
-# GEMINI_MODEL=gemini-4-hydrogen   (default; any free-tier Gemini model id works)
+GEMINI_API_KEY=...   # rate-limited; on the free tier Google may use requests to improve its products
 ```
 
-**Claude.** The Anthropic SDK finds credentials automatically:
+Several free models are tried in turn when one is overloaded (`GEMINI_MODEL` pins one).
+
+**Local model (Ollama).** Runs on your Mac, offline, no limits, nothing leaves the machine:
 
 ```bash
-ant auth login                 # browser sign-in to the Claude Console
-# or put ANTHROPIC_API_KEY=... in .env.local
+ollama serve                         # keep running while you use Blindspot
+ollama pull qwen3.5:4b-q4_K_M        # once, ~3.3 GB; fits 8 GB of RAM
+# OLLAMA_MODEL=...  OLLAMA_HOST=...  (optional overrides in .env.local)
 ```
 
-When `GEMINI_API_KEY` is set Gemini is used; force one with `BLINDSPOT_AI=claude|gemini`.
-Restart `npm run dev` after changing `.env.local`. Claude runs `claude-opus-5-5` with
-adaptive thinking, structured output and server-side refusal fallbacks.
+**Claude (optional, paid).** Only used with `BLINDSPOT_AI=claude` plus `ant auth login`
+or `ANTHROPIC_API_KEY`. `BLINDSPOT_AI=gemini|ollama` forces a single provider.
+
+Restart `npm run dev` after changing `.env.local`. Whatever the provider, it only explains:
+moves come from Stockfish, facts from code, and every move it mentions is checked.
 
 ## Where things live
 

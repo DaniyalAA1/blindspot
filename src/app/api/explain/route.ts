@@ -5,7 +5,7 @@ import { parseTimeControl } from "@/lib/pgn";
 import { getProfile } from "@/lib/profile";
 import { loadAnalysis, loadExplanation, loadGame, saveExplanation } from "@/lib/store";
 
-// Explain one move: engine lines + verified facts -> coach explanation (Claude or rules).
+// Explain one move: engine lines + verified facts -> coach explanation (free AI or rules).
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const username = cleanUsername(body.username);
@@ -29,10 +29,11 @@ export async function POST(req: Request) {
   const facts = moveFacts(game.plies[ply - 1], a, game.plies[ply], parseTimeControl(game.timeControl)?.base ?? null);
   const lines = facts.lines.map((l) => ({ label: l.label, san: l.sanLine, uci: l.uciLine, evalCp: l.evalCp, mate: l.mate, notes: l.notes }));
 
-  const status = aiStatus();
-  if (useAI && status.available) {
-    const cached = await loadExplanation(username, id, ply, status.provider);
-    if (cached) return Response.json({ explanation: cached, lines, aiError: null });
+  if (useAI) {
+    for (const provider of aiStatus().providers) {
+      const cached = await loadExplanation(username, id, ply, provider);
+      if (cached) return Response.json({ explanation: cached, lines, aiError: null });
+    }
   }
   const { explanation, aiError } = await explain(game, a, facts, history, { useAI });
   if (explanation.source !== "rules") await saveExplanation(username, id, explanation);

@@ -1,7 +1,8 @@
 // The coach. The AI goes LAST: it receives engine lines and code-verified facts and
 // turns them into a lesson. It never decides what the best move is.
-// Providers: Gemini (free tier) when GEMINI_API_KEY is set, otherwise Claude; override
-// with BLINDSPOT_AI=claude|gemini. If neither works, the rules coach answers.
+// Providers are tried in order: Gemini free tier (when GEMINI_API_KEY is set), then a local
+// model through Ollama. Claude is used only when BLINDSPOT_AI=claude. Setting BLINDSPOT_AI
+// to gemini or ollama uses just that one. If every provider fails, the rules coach answers.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { GoogleGenAI } from "@google/genai";
@@ -13,11 +14,14 @@ export const MODEL = "claude-opus-5-5";
 // Free-tier models, tried in order when one is overloaded (503) or rate-limited (429).
 export const GEMINI_MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 
-export type AIProvider = "claude" | "gemini";
-export function aiProvider(): AIProvider {
+export const OLLAMA_HOST = process.env.OLLAMA_HOST || "http://localhost:11434";
+export const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen3.5:4b-q4_K_M";
+
+export type AIProvider = "claude" | "gemini" | "ollama";
+export function aiProviders(): AIProvider[] {
   const forced = process.env.BLINDSPOT_AI;
-  if (forced === "claude" || forced === "gemini") return forced;
-  return process.env.GEMINI_API_KEY ? "gemini" : "claude";
+  if (forced === "claude" || forced === "gemini" || forced === "ollama") return [forced];
+  return process.env.GEMINI_API_KEY ? ["gemini", "ollama"] : ["ollama"];
 }
 
 const DemoStepSchema = z.object({
@@ -66,10 +70,11 @@ Field guide:
 
 // --------------------------------------------------------------------------
 
-let aiUnavailable: string | null = null;
+// Providers that failed in a way that won't fix itself (bad key) are skipped until restart.
+const disabled = new Map<AIProvider, string>();
 
-export function aiStatus(): { available: boolean; reason: string | null; provider: AIProvider } {
-  return { available: aiUnavailable === null, reason: aiUnavailable, provider: aiProvider() };
+export function aiStatus(): { providers: AIProvider[] } {
+  return { providers: aiProviders().filter((p) => !disabled.has(p)) };
 }
 
 function profileContext(profile: PlayerProfile | null, tags: string[]) {
@@ -222,6 +227,47 @@ export async function explainWithGemini(
   throw lastError;
 }
 
+export async function explainWithOllama(
+  game: Game,
+  a: PlyAnalysis,
+  f: MoveFacts,
+  profile: PlayerProfile | null,
+): Promise<Explanation> {
+  let res: Response;
+  try {
+    res = await fetch(`${OLLAMA_HOST}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: OLLAMA_MODEL,
+        messages: [
+          { role: "system", content: SYSTEM },
+          { role: "user", content: buildPrompt(game, a, f, profile) },
+        ],
+        format: z.toJSONSchema(ExplanationSchema),
+        stream: false,
+        think: false,
+        options: { temperature: 0.3, num_ctx: 8192 },
+      }),
+      // A small model on a laptop is slow but should not hang forever.
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(/fetch failed|ECONNREFUSED/i.test(msg) ? "local model is not running (start it with `ollama serve`)" : msg);
+  }
+  if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const body = (await res.json()) as { message?: { content?: string } };
+  const raw = body.message?.content;
+  if (!raw) throw new Error("local model returned no text");
+  const parsed = ExplanationSchema.safeParse(JSON.parse(raw));
+  if (!parsed.success) throw new Error(`local model's explanation did not match the schema: ${parsed.error.message}`);
+  // A small local model is good at wording but unreliable at board choreography and counting,
+  // so the walkthrough and the pattern note come from the verified rules coach instead.
+  const rules = explainWithRules(game, a, f, profile);
+  return finish(game, f, { ...parsed.data, demo: rules.demo, personalNote: rules.personalNote }, "ollama", OLLAMA_MODEL);
+}
+
 function finish(game: Game, f: MoveFacts, out: z.infer<typeof ExplanationSchema>, source: AIProvider, model: string): Explanation {
   const text = [out.headline, out.whatWentWrong, out.whyBestIsBetter, out.theIdea, out.lesson, out.personalNote ?? "", ...out.demo.map((d) => d.caption)].join(" ");
   return {
@@ -372,6 +418,13 @@ export function explainWithRules(game: Game, a: PlyAnalysis, f: MoveFacts, profi
   };
 }
 
+type Runner = (game: Game, a: PlyAnalysis, f: MoveFacts, profile: PlayerProfile | null) => Promise<Explanation>;
+const RUNNERS: Record<AIProvider, Runner> = {
+  gemini: explainWithGemini,
+  ollama: explainWithOllama,
+  claude: explainWithClaude,
+};
+
 export async function explain(
   game: Game,
   a: PlyAnalysis,
@@ -379,23 +432,23 @@ export async function explain(
   profile: PlayerProfile | null,
   opts: { useAI: boolean },
 ): Promise<{ explanation: Explanation; aiError: string | null }> {
-  if (opts.useAI && aiUnavailable === null) {
-    const provider = aiProvider();
-    try {
-      const explanation = provider === "gemini"
-        ? await explainWithGemini(game, a, f, profile)
-        : await explainWithClaude(game, a, f, profile);
-      return { explanation, aiError: null };
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      // Missing or bad credentials won't fix themselves mid-session: stop retrying.
-      if (e instanceof Anthropic.AuthenticationError || /api key|apiKey|credentials|authentication|permission_denied|unauthenticated|\b40[13]\b/i.test(msg)) {
-        aiUnavailable = provider === "gemini"
-          ? "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, then restart."
-          : "No Anthropic credentials found. Set GEMINI_API_KEY (free) or run `ant auth login` / set ANTHROPIC_API_KEY in .env.local, then restart.";
+  const errors: string[] = [];
+  if (opts.useAI) {
+    for (const provider of aiStatus().providers) {
+      try {
+        return { explanation: await RUNNERS[provider](game, a, f, profile), aiError: null };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // Missing or bad credentials won't fix themselves mid-session: stop retrying that provider.
+        if (provider !== "ollama" && (e instanceof Anthropic.AuthenticationError || /api key|apiKey|credentials|authentication|permission_denied|unauthenticated|\b40[13]\b/i.test(msg))) {
+          disabled.set(provider, provider === "gemini"
+            ? "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, then restart."
+            : "No Anthropic credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY in .env.local, then restart.");
+        }
+        errors.push(`${provider}: ${disabled.get(provider) ?? msg.slice(0, 200)}`);
       }
-      return { explanation: explainWithRules(game, a, f, profile), aiError: aiUnavailable ?? `${provider}: ${msg}` };
     }
+    for (const [p, why] of disabled) if (!errors.some((e) => e.startsWith(p))) errors.push(`${p}: ${why}`);
   }
-  return { explanation: explainWithRules(game, a, f, profile), aiError: aiUnavailable };
+  return { explanation: explainWithRules(game, a, f, profile), aiError: errors.length ? errors.join(" · ") : null };
 }

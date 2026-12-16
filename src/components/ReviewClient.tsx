@@ -328,7 +328,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
                 <p className="text-xs text-zinc-500">
                   {expl.source !== "rules"
-                    ? `Explained by ${expl.source === "gemini" ? "Gemini" : "Claude"} (${expl.model ?? "AI"}). Moves and evaluations come from Stockfish; position facts are computed by code.`
+                    ? `Explained by ${expl.source === "gemini" ? "Gemini" : expl.source === "ollama" ? "a local model on your Mac" : "Claude"} (${expl.model ?? "AI"}). Moves and evaluations come from Stockfish; position facts are computed by code.`
                     : "Rules-based explanation (no AI), built only from Stockfish lines and computed facts."}
                   {aiError && useAI && <span className="block text-amber-400/80 mt-1">AI coach unavailable: {aiError}</span>}
                 </p>
