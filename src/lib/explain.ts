@@ -10,7 +10,8 @@ import { NAME, summarizeSide } from "./facts";
 import type { DemoStep, Explanation, Game, MoveFacts, PlayerProfile, PlyAnalysis } from "./types";
 
 export const MODEL = "claude-opus-5-5";
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
+// Free-tier models, tried in order when one is overloaded (503) or rate-limited (429).
+export const GEMINI_MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 
 export type AIProvider = "claude" | "gemini";
 export function aiProvider(): AIProvider {
@@ -191,18 +192,32 @@ export async function explainWithGemini(
   profile: PlayerProfile | null,
 ): Promise<Explanation> {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  const interaction = await ai.interactions.create({
-    model: GEMINI_MODEL,
-    system_instruction: SYSTEM,
-    input: buildPrompt(game, a, f, profile),
-    response_format: { type: "text", mime_type: "application/json", schema: z.toJSONSchema(ExplanationSchema) },
-    store: false,
-  });
-  const raw = interaction.output_text;
-  if (!raw) throw new Error("Gemini returned no text");
-  const parsed = ExplanationSchema.safeParse(JSON.parse(raw));
-  if (!parsed.success) throw new Error(`Gemini's explanation did not match the schema: ${parsed.error.message}`);
-  return finish(game, f, parsed.data, "gemini", GEMINI_MODEL);
+  const input = buildPrompt(game, a, f, profile);
+  let lastError: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      const interaction = await ai.interactions.create(
+        {
+          model,
+          system_instruction: SYSTEM,
+          input,
+          response_format: { type: "text", mime_type: "application/json", schema: z.toJSONSchema(ExplanationSchema) },
+          store: false,
+        },
+        { maxRetries: 0 },
+      );
+      const raw = interaction.output_text;
+      if (!raw) throw new Error("Gemini returned no text");
+      const parsed = ExplanationSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) throw new Error(`Gemini's explanation did not match the schema: ${parsed.error.message}`);
+      return finish(game, f, parsed.data, "gemini", model);
+    } catch (e) {
+      lastError = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/\b(503|429)\b|high demand|overloaded|unavailable|resource.?exhausted|quota/i.test(msg)) throw e;
+    }
+  }
+  throw lastError;
 }
 
 function finish(game: Game, f: MoveFacts, out: z.infer<typeof ExplanationSchema>, source: AIProvider, model: string): Explanation {
