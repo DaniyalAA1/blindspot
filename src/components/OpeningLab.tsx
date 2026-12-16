@@ -91,7 +91,17 @@ export default function OpeningLab({ username }: { username: string }) {
     if (!res.ok) { setProgress(null); return setError((await res.json()).error); }
     await readNdjson(res, (m) => {
       if (m.type === "progress") setProgress({ done: m.done as number, total: m.total as number });
-      if (m.type === "done") setReport(m.report as OpeningReport);
+      if (m.type === "done") {
+        const r = m.report as OpeningReport;
+        setReport(r);
+        const want = autoDrill.current;
+        const leak = want ? r.leaks.find((l) => leakId(r.color, l.key, l.uci) === want) : undefined;
+        autoDrill.current = null;
+        if (leak) {
+          setPath(leak.path);
+          setDrill({ kind: "leak", leak, start: leak.path, path: leak.path, status: "you", judged: null, tries: 0, moves: 0, good: 0, fixed: 0, note: null });
+        }
+      }
       if (m.type === "error") setError(m.message as string);
     });
     setProgress(null);
@@ -109,6 +119,7 @@ export default function OpeningLab({ username }: { username: string }) {
       const url = new URL(window.location.href);
       url.searchParams.set("color", sel.color);
       url.searchParams.set("opening", sel.family);
+      url.searchParams.delete("drill");
       window.history.replaceState(null, "", url);
       void scan(sel);
     }, 0);
@@ -116,6 +127,9 @@ export default function OpeningLab({ username }: { username: string }) {
   }, [sel, scan]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  // Arriving from a game review with ?drill=<leak id>: start that drill once the report is in.
+  const autoDrill = useRef<string | null>(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("drill"));
 
   const tree = report?.tree;
   const shownPath = drill ? drill.path : path;

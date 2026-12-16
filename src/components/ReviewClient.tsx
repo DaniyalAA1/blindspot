@@ -9,6 +9,7 @@ import TimeChart from "./TimeChart";
 import type { Classification, Explanation, Game, GameAnalysis } from "@/lib/types";
 import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, pickNextPuzzle, playUci, readNdjson, tacticsShown, whiteWin, type PuzzleInfo } from "@/lib/ui";
 import { isMuted, playSound, setMuted, soundForSan } from "@/lib/sound";
+import type { RepertoireHit } from "@/lib/openings";
 
 interface LineView {
   label: "played" | "best" | "alternative";
@@ -68,6 +69,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const router = useRouter();
   const [game, setGame] = useState<Game | null>(null);
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null);
+  const [hits, setHits] = useState<RepertoireHit[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [idx, setIdx] = useState(0); // position index: 0 = start, k = after ply k
@@ -164,6 +166,11 @@ export default function ReviewClient({ username, id }: { username: string; id: s
         if (data.analysis) receiveAnalysis(data.analysis);
         else runAnalysis();
       });
+    // Did this game run into one of the player's known opening habits?
+    fetch(`/api/openings/hits?username=${encodeURIComponent(username)}&id=${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((h) => { if (alive) setHits(Array.isArray(h) ? h : []); })
+      .catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username, id]);
@@ -532,6 +539,27 @@ export default function ReviewClient({ username, id }: { username: string; id: s
             <Toggle checked={quizFirst} onChange={setQuizPref}>Quiz me first</Toggle>
           </div>
         </header>
+
+        {hits.length > 0 && (
+          <section className="panel p-4 space-y-2 animate-[fadeUp_350ms_ease-out_both]">
+            <h2 className="text-xs uppercase tracking-[0.14em] text-zinc-400">♘ Repertoire check</h2>
+            {hits.map((h) => {
+              const gp = game.plies[h.ply - 1];
+              const num = `${gp.moveNumber}${gp.color === "w" ? "." : "…"}`;
+              const lab = `/openings/${username}?color=${h.color}&opening=${encodeURIComponent(h.family)}`;
+              return (
+                <div key={h.ply} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm border ${h.kind === "leak" ? "bg-red-500/[0.07] border-red-400/25" : "bg-emerald-500/[0.07] border-emerald-400/25"}`}>
+                  <button className="text-left flex-1 min-w-52" onClick={() => { stopAnim(); setDemo(null); setQuiz(null); setIdx(h.ply - 1); }}>
+                    {h.kind === "leak"
+                      ? <>At <b className="font-mono">{num} {h.san}</b> you repeated a known {h.family} habit ({h.habitCount} games, −{h.winLoss}% each). Stockfish plays <b className="font-mono text-emerald-300">{h.bestSan}</b>.</>
+                      : <>At <b className="font-mono">{num} {h.san}</b> you avoided your usual <b className="font-mono">{h.habit}</b> ({h.habitCount} games, −{h.winLoss}%).{h.san === h.bestSan ? " That's Stockfish's move. 👏" : ""}</>}
+                  </button>
+                  {h.kind === "leak" && <Link href={`${lab}&drill=${h.leakId}`} className="px-2.5 py-1 rounded-md bg-violet-500 hover:bg-violet-400 text-xs font-semibold">🎯 Drill it</Link>}
+                </div>
+              );
+            })}
+          </section>
+        )}
 
         {analysis && (
           <section>

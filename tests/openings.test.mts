@@ -90,3 +90,24 @@ test("coach guardrails: unknown moves, unknown breaks and advice against the eng
   assert.deepEqual(coachProblems("Push f4-f5 at once.", report, known), ["f4-f5"]);
   assert.ok(coachProblems("Avoid fxe5 here.", report, known).includes("avoid fxe5"));
 });
+
+test("repertoire hits: a game that repeats a known leak, or avoids it", async () => {
+  const { repertoireHits } = await import("../src/lib/openings");
+  const rep = buildRepertoire(games, "w", "Vienna Game");
+  const afterNc6 = positionKey("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3");
+  const leak = {
+    key: afterNc6, fen: rep.nodes[afterNc6].fen, path: [], san: "f4", uci: "f2f4", count: 2, share: 67, winLoss: 12,
+    classification: "mistake" as const, cost: 24, practical: false, scoreAfter: 50, bestSan: "Nf3", bestUci: "g1f3", bestLine: [], recent: [],
+  };
+  const reports = [{ color: "w" as const, family: "Vienna Game", leaks: [leak] }];
+  // Game "c" plays 3.f4 after 2...Nc6: a repeat. Game "e" reaches it by transposition and also plays f4.
+  const hits = repertoireHits(games[2], reports);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].kind, "leak");
+  assert.equal(hits[0].ply, 5);
+  assert.equal(repertoireHits(games[4], reports)[0]?.kind, "leak");
+  // Game "d" plays 3.Bc4 there instead: the habit was avoided.
+  assert.equal(repertoireHits(games[3], reports)[0]?.kind, "avoided");
+  // Practical (playable) leaks are not flagged.
+  assert.equal(repertoireHits(games[2], [{ ...reports[0], leaks: [{ ...leak, practical: true }] }]).length, 0);
+});

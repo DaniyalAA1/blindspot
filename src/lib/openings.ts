@@ -350,3 +350,38 @@ export function leakId(color: Color, key: string, uci: string): string {
   for (const ch of `${key}|${uci}`) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
   return `op-${color}-${h.toString(36)}`;
 }
+
+export interface RepertoireHit {
+  ply: number; // the player's move in the game (1-based)
+  kind: "leak" | "avoided"; // repeated a known habit, or played something better in a leak position
+  san: string; // what they played in this game
+  habit: string; // their usual move here
+  habitCount: number;
+  bestSan: string;
+  winLoss: number; // what the habit costs
+  family: string;
+  color: Color;
+  leakId: string;
+}
+
+/** Moves of a game that land on a known leak from the player's scanned openings (transpositions included). */
+export function repertoireHits(game: Pick<Game, "userColor" | "plies">, reports: Pick<OpeningReport, "color" | "family" | "leaks">[]): RepertoireHit[] {
+  if (!game.userColor) return [];
+  const byKey = new Map<string, { leak: Leak; family: string }>();
+  for (const r of reports) {
+    if (r.color !== game.userColor) continue;
+    for (const l of r.leaks) if (!l.practical && !byKey.has(l.key)) byKey.set(l.key, { leak: l, family: r.family });
+  }
+  const hits: RepertoireHit[] = [];
+  for (const p of game.plies.slice(0, REP_MAX_PLY)) {
+    if (p.color !== game.userColor) continue;
+    const hit = byKey.get(positionKey(p.fenBefore));
+    if (!hit) continue;
+    const { leak, family } = hit;
+    hits.push({
+      ply: p.ply, kind: p.uci === leak.uci ? "leak" : "avoided", san: p.san, habit: leak.san, habitCount: leak.count,
+      bestSan: leak.bestSan, winLoss: leak.winLoss, family, color: game.userColor, leakId: leakId(game.userColor, leak.key, leak.uci),
+    });
+  }
+  return hits;
+}
