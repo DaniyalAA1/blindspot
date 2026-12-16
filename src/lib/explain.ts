@@ -1,12 +1,23 @@
-// The coach. Claude goes LAST: it receives engine lines and code-verified facts and
+// The coach. The AI goes LAST: it receives engine lines and code-verified facts and
 // turns them into a lesson. It never decides what the best move is.
+// Providers: Gemini (free tier) when GEMINI_API_KEY is set, otherwise Claude; override
+// with BLINDSPOT_AI=claude|gemini. If neither works, the rules coach answers.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { NAME, summarizeSide } from "./facts";
 import type { DemoStep, Explanation, Game, MoveFacts, PlayerProfile, PlyAnalysis } from "./types";
 
 export const MODEL = "claude-opus-5-5";
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
+
+export type AIProvider = "claude" | "gemini";
+export function aiProvider(): AIProvider {
+  const forced = process.env.BLINDSPOT_AI;
+  if (forced === "claude" || forced === "gemini") return forced;
+  return process.env.GEMINI_API_KEY ? "gemini" : "claude";
+}
 
 const DemoStepSchema = z.object({
   line: z.enum(["played", "best"]),
@@ -53,10 +64,10 @@ Field guide:
 
 // --------------------------------------------------------------------------
 
-let claudeUnavailable: string | null = null;
+let aiUnavailable: string | null = null;
 
-export function aiStatus(): { available: boolean; reason: string | null } {
-  return { available: claudeUnavailable === null, reason: claudeUnavailable };
+export function aiStatus(): { available: boolean; reason: string | null; provider: AIProvider } {
+  return { available: aiUnavailable === null, reason: aiUnavailable, provider: aiProvider() };
 }
 
 function profileContext(profile: PlayerProfile | null, tags: string[]) {
@@ -170,15 +181,40 @@ export async function explainWithClaude(
   if (response.stop_reason === "refusal") throw new Error("Claude declined to explain this position");
   const out = response.parsed_output;
   if (!out) throw new Error(`Could not parse Claude's explanation (stop_reason: ${response.stop_reason})`);
+  return finish(game, f, out, "claude", response.model);
+}
+
+export async function explainWithGemini(
+  game: Game,
+  a: PlyAnalysis,
+  f: MoveFacts,
+  profile: PlayerProfile | null,
+): Promise<Explanation> {
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const interaction = await ai.interactions.create({
+    model: GEMINI_MODEL,
+    system_instruction: SYSTEM,
+    input: buildPrompt(game, a, f, profile),
+    response_format: { type: "text", mime_type: "application/json", schema: z.toJSONSchema(ExplanationSchema) },
+    store: false,
+  });
+  const raw = interaction.output_text;
+  if (!raw) throw new Error("Gemini returned no text");
+  const parsed = ExplanationSchema.safeParse(JSON.parse(raw));
+  if (!parsed.success) throw new Error(`Gemini's explanation did not match the schema: ${parsed.error.message}`);
+  return finish(game, f, parsed.data, "gemini", GEMINI_MODEL);
+}
+
+function finish(game: Game, f: MoveFacts, out: z.infer<typeof ExplanationSchema>, source: AIProvider, model: string): Explanation {
   const text = [out.headline, out.whatWentWrong, out.whyBestIsBetter, out.theIdea, out.lesson, out.personalNote ?? "", ...out.demo.map((d) => d.caption)].join(" ");
   return {
     ply: f.ply,
-    source: "claude",
+    source,
     ...out,
     demo: cleanDemo(out.demo, f),
     tags: f.tags,
     unverifiedMoves: unverifiedMoves(text, game, f),
-    model: response.model,
+    model,
   };
 }
 
@@ -326,17 +362,23 @@ export async function explain(
   profile: PlayerProfile | null,
   opts: { useAI: boolean },
 ): Promise<{ explanation: Explanation; aiError: string | null }> {
-  if (opts.useAI && claudeUnavailable === null) {
+  if (opts.useAI && aiUnavailable === null) {
+    const provider = aiProvider();
     try {
-      return { explanation: await explainWithClaude(game, a, f, profile), aiError: null };
+      const explanation = provider === "gemini"
+        ? await explainWithGemini(game, a, f, profile)
+        : await explainWithClaude(game, a, f, profile);
+      return { explanation, aiError: null };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // Missing or bad credentials won't fix themselves mid-session: stop retrying.
-      if (e instanceof Anthropic.AuthenticationError || /api key|apiKey|credentials|authentication/i.test(msg)) {
-        claudeUnavailable = "No Anthropic credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY in .env.local, then restart.";
+      if (e instanceof Anthropic.AuthenticationError || /api key|apiKey|credentials|authentication|permission_denied|unauthenticated|\b40[13]\b/i.test(msg)) {
+        aiUnavailable = provider === "gemini"
+          ? "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, then restart."
+          : "No Anthropic credentials found. Set GEMINI_API_KEY (free) or run `ant auth login` / set ANTHROPIC_API_KEY in .env.local, then restart.";
       }
-      return { explanation: explainWithRules(game, a, f, profile), aiError: claudeUnavailable ?? msg };
+      return { explanation: explainWithRules(game, a, f, profile), aiError: aiUnavailable ?? `${provider}: ${msg}` };
     }
   }
-  return { explanation: explainWithRules(game, a, f, profile), aiError: claudeUnavailable };
+  return { explanation: explainWithRules(game, a, f, profile), aiError: aiUnavailable };
 }

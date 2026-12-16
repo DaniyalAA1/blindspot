@@ -29,11 +29,12 @@ export async function POST(req: Request) {
   const facts = moveFacts(game.plies[ply - 1], a, game.plies[ply], parseTimeControl(game.timeControl)?.base ?? null);
   const lines = facts.lines.map((l) => ({ label: l.label, san: l.sanLine, uci: l.uciLine, evalCp: l.evalCp, mate: l.mate, notes: l.notes }));
 
-  if (useAI && aiStatus().available) {
-    const cached = await loadExplanation(username, id, ply, "claude");
+  const status = aiStatus();
+  if (useAI && status.available) {
+    const cached = await loadExplanation(username, id, ply, status.provider);
     if (cached) return Response.json({ explanation: cached, lines, aiError: null });
   }
   const { explanation, aiError } = await explain(game, a, facts, history, { useAI });
-  if (explanation.source === "claude") await saveExplanation(username, id, explanation);
+  if (explanation.source !== "rules") await saveExplanation(username, id, explanation);
   return Response.json({ explanation, lines, aiError });
 }

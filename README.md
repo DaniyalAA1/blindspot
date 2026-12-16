@@ -34,15 +34,25 @@ times) or click **try a sample Vienna game**.
 
 ### Turn on the AI coach
 
-Blindspot uses the Anthropic SDK, which finds credentials automatically:
+Two providers; without either, a rules-based coach explains from engine facts only.
+
+**Gemini (free tier).** Create a key at Google AI Studio and put it in `.env.local`:
 
 ```bash
-ant auth login                 # browser sign-in to the Claude Console (recommended)
+GEMINI_API_KEY=...             # free tier: rate-limited, and Google may use requests to improve its products
+# GEMINI_MODEL=gemini-4-hydrogen   (default; any free-tier Gemini model id works)
+```
+
+**Claude.** The Anthropic SDK finds credentials automatically:
+
+```bash
+ant auth login                 # browser sign-in to the Claude Console
 # or put ANTHROPIC_API_KEY=... in .env.local
 ```
 
-Restart `npm run dev` afterwards. Model: `claude-opus-5-5` with adaptive thinking,
-structured output, and server-side refusal fallbacks enabled.
+When `GEMINI_API_KEY` is set Gemini is used; force one with `BLINDSPOT_AI=claude|gemini`.
+Restart `npm run dev` after changing `.env.local`. Claude runs `claude-opus-5-5` with
+adaptive thinking, structured output and server-side refusal fallbacks.
 
 ## Where things live
 

@@ -178,7 +178,7 @@ export interface DemoStep {
 
 export interface Explanation {
   ply: number;
-  source: "claude" | "rules"; // "rules" = deterministic fallback, no AI used
+  source: "claude" | "gemini" | "rules"; // "rules" = deterministic fallback, no AI used
   headline: string;
   whatWentWrong: string;
   whyBestIsBetter: string;
