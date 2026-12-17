@@ -3,11 +3,12 @@ import { analyzeGame } from "./analyze";
 import { addChanceStats, emptyChanceStats, findChances, MISSED_PUNISH_TAG } from "./chances";
 import { moveFacts } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
+import { lichessLevel } from "./ratingScale";
 import { loadReviewDigests } from "./reviewIndex";
 import { loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
 
-export const PROFILE_VERSION = 4;
+export const PROFILE_VERSION = 5;
 
 /** Load the stored profile, rebuilding it if it was saved by an older version of the app. */
 export async function getProfile(username: string): Promise<PlayerProfile> {
@@ -145,6 +146,9 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     updatedAt: Date.now(),
     games: games.length,
     currentRating,
+    lichessLevel: lichessLevel(username, games.map((g) => ({
+      endTime: g.endTime, timeClass: g.timeClass, rating: (g.userColor === "w" ? g.white : g.black).rating,
+    }))),
     byTimeClass,
     openings: [...openings.values()].sort((a, b) => b.games - a.games),
     results,

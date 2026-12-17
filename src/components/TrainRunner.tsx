@@ -20,10 +20,10 @@ function LevelNote({ item, model }: { item: TrainItem; model?: number }) {
   if (item.learnable === null || item.learnable === undefined || !model) return null;
   const pct = item.learnable < 0.01 ? "under 1" : String(Math.round(item.learnable * 100));
   const [tone, text] = item.learnable >= 0.5
-    ? ["text-rose-200 bg-rose-500/10 border-rose-400/30", `🎯 A blindspot: ${pct}% of players around ${model} find this move. Most of your peers get it, so it's a gap worth closing.`]
+    ? ["text-rose-200 bg-rose-500/10 border-rose-400/30", `🎯 A blindspot: ${pct}% of players at your level (Lichess ${model}) find this move. Most of your peers get it, so it's a gap worth closing.`]
     : item.learnable >= 0.2
-      ? ["text-zinc-200 bg-white/[0.04] border-white/10", `${pct}% of players around ${model} find this move.`]
-      : ["text-amber-200 bg-amber-500/10 border-amber-400/30", `Hard for your level: only ${pct}% of players around ${model} find this. Good to know, less urgent than your blindspots.`];
+      ? ["text-zinc-200 bg-white/[0.04] border-white/10", `${pct}% of players at your level (Lichess ${model}) find this move.`]
+      : ["text-amber-200 bg-amber-500/10 border-amber-400/30", `Hard for your level: only ${pct}% of players at your level (Lichess ${model}) find this. Good to know, less urgent than your blindspots.`];
   return <p className={`text-sm rounded-lg border px-3 py-2 ${tone}`} title="Maia: a network trained on human games, predicting what players at a rating play">{text}</p>;
 }
 

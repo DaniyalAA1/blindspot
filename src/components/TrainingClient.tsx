@@ -11,7 +11,7 @@ interface Session {
   weights: Record<TrainSource, number>;
   available: Record<TrainSource, number>;
   progress: Progress;
-  level: { model: number; rating: number; blindspots: number; total: number } | null;
+  level: { model: number; rating: number; lichess?: number; site?: "chesscom" | "lichess"; blindspots: number; total: number } | null;
 }
 const SOURCES: TrainSource[] = ["opening", "blindspot", "clock", "quiet"];
 const SETUP: Record<TrainSource, { text: string; href: (u: string) => string }> = {
@@ -82,8 +82,10 @@ export default function TrainingClient({ username }: { username: string }) {
 
           {session.level && (
             <p className="text-sm text-zinc-400 -mt-2">
-              Ranked <b className="text-zinc-200">learnable-first</b> with Maia, a model of how players around <b className="text-zinc-200">{session.level.model}</b> play
-              (your recent rating: {session.level.rating}). <b className="text-rose-200">{session.level.blindspots}</b> of your {session.level.total} positions are moves most of your peers find: those are your blindspots, and they come first.
+              Ranked <b className="text-zinc-200">learnable-first</b> with Maia, a model of how Lichess players around <b className="text-zinc-200">{session.level.model}</b> play
+              ({session.level.site === "chesscom" && session.level.lichess
+                ? <>your chess.com level is about {session.level.lichess} on Lichess&apos;s scale</>
+                : <>your recent rating: {session.level.rating}</>}). <b className="text-rose-200">{session.level.blindspots}</b> of your {session.level.total} positions are moves most of your peers find: those are your blindspots, and they come first.
             </p>
           )}
 

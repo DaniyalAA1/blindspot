@@ -4,6 +4,7 @@ import { CLOCK_REPORT_VERSION, type ClockReport, type JudgedThink } from "./cloc
 import { loadMoments } from "./moments";
 import { moveIdea } from "./facts";
 import { leakId, type OpeningReport } from "./openings";
+import { siteOf } from "./players";
 import { maiaAvailable, maiaPolicy, maiaRating } from "./maia";
 import { getProfile } from "./profile";
 import { listOpeningReports, loadClockReport, loadMaiaCache, loadPuzzles, loadTrainingLog, saveMaiaCache } from "./store";
@@ -159,7 +160,7 @@ export async function attachLearnability(username: string, rating: number, pools
 export async function todaysTraining(username: string, size = 12, only: TrainSource | null = null) {
   const pools = await trainingPools(username);
   const profile = await getProfile(username);
-  const model = await attachLearnability(username, profile.currentRating, pools);
+  const model = await attachLearnability(username, profile.lichessLevel, pools);
   const weights = sourceWeights(pools);
   if (only) for (const s of SOURCES) if (s !== only) weights[s] = 0;
   const items = buildSession(pools, weights, size);
@@ -174,6 +175,8 @@ export async function todaysTraining(username: string, size = 12, only: TrainSou
     level: model ? {
       model,
       rating: profile.currentRating,
+      lichess: profile.lichessLevel,
+      site: siteOf(username),
       blindspots: SOURCES.flatMap((s) => pools[s]).filter((i) => (i.learnable ?? 0) >= 0.5).length,
       total: SOURCES.flatMap((s) => pools[s]).filter((i) => i.learnable !== null).length,
     } : null,
