@@ -1,7 +1,7 @@
 // Builds the player's drill decks from everything they've analyzed (server only). Stockfish decided every
 // best move; facts.ts names the motif or idea; drills.ts ranks the decks.
 import { CONCEPTS, primaryConcept, type ConceptKey } from "./concepts";
-import { CATEGORIES, deckOrder, endgameKind, mixDecks, rankDecks, type Deck, type DeckInput, type DrillCard, type DrillCategory } from "./drills";
+import { CATEGORIES, topDecks, deckOrder, endgameKind, type EndgameKind, mixDecks, rankDecks, type Deck, type DeckInput, type DrillCard, type DrillCategory } from "./drills";
 import { tacticMotif, type MotifKind } from "./facts";
 import { factsFor } from "./lessonData";
 import { loadMoments, type MomentPuzzle } from "./moments";
@@ -31,12 +31,13 @@ const POSITIONAL: ConceptKey[] = ["king-center", "early-queen", "same-piece-twic
 const CONCEPT_CATEGORY = (k: ConceptKey): DrillCategory | null =>
   DEFENSE.includes(k) ? "defense" : POSITIONAL.includes(k) ? "positional" : k === "what-changed" ? "tactics" : null;
 
-const ENDGAMES: Record<ReturnType<typeof endgameKind>, { title: string; icon: string; hint: string }> = {
+const ENDGAMES: Record<EndgameKind, { title: string; icon: string; hint: string }> = {
   pawn: { title: "King and pawn endings", icon: "♙", hint: "Count squares and tempi: opposition, the square of the pawn, an active king." },
   rook: { title: "Rook endings", icon: "♜", hint: "Active rook, rook behind passed pawns, cut the king off." },
   minor: { title: "Bishop and knight endings", icon: "♝", hint: "King to the centre, pawns on the right colour, make a passed pawn." },
   queen: { title: "Queen endings", icon: "♛", hint: "Checks and king safety first; watch for perpetual." },
-  mixed: { title: "Endings with several pieces", icon: "♔", hint: "Activate the king, push passed pawns, trade pieces when ahead." },
+  "rook-minor": { title: "Rook and minor piece endings", icon: "♖", hint: "Activate the king and rook, make a passed pawn, trade pieces when ahead." },
+  "queen-plus": { title: "Endings with queens and more", icon: "♔", hint: "King safety still matters: checks first, then activate the king, push passed pawns." },
 };
 
 /** Pieces on the board other than kings and pawns: "endgame" drills want real endings. */
@@ -179,6 +180,7 @@ export interface DrillsOverview {
   decks: (Deck & { trend: { status: Trend; recentRate: number; earlierRate: number } | null })[];
   categories: { key: DrillCategory; title: string; icon: string; blurb: string; score: number; decks: number }[];
   totals: { positions: number; due: number; mastered: number };
+  top: string[]; // deck ids of "your top 3 weaknesses"
   reviewedGames: number;
   recentGames: number; // reviewed games from the last 90 days: "points per 100 games lately"
 }
@@ -207,6 +209,7 @@ export async function drillsOverview(username: string): Promise<DrillsOverview> 
       due: decks.reduce((a, d) => a + d.stats.due, 0),
       mastered: decks.reduce((a, d) => a + d.stats.mastered, 0),
     },
+    top: topDecks(decks, 3).map((d) => d.id),
     reviewedGames: ids.length,
     recentGames,
   };
@@ -236,7 +239,7 @@ export async function drillSession(username: string, which: string, size = 10): 
   let pick: Deck[];
   let title: string;
   if (which === "top") {
-    pick = ranked.slice(0, 3);
+    pick = topDecks(ranked, 3);
     title = "Your top 3 weaknesses";
   } else if (which.startsWith("cat:")) {
     const cat = which.slice(4) as DrillCategory;

@@ -158,14 +158,23 @@ export function mixDecks(decks: { id: string; score: number; items: TrainItem[] 
 }
 
 /** Endgame type from the pieces left (kings and pawns aside). */
-export function endgameKind(fen: string): "pawn" | "rook" | "minor" | "queen" | "mixed" {
+export type EndgameKind = "pawn" | "rook" | "minor" | "queen" | "rook-minor" | "queen-plus";
+export function endgameKind(fen: string): EndgameKind {
   const board = fen.split(" ")[0].toLowerCase();
   const n = (ch: string) => [...board].filter((c) => c === ch).length;
   const q = n("q"), r = n("r"), minor = n("b") + n("n");
   if (!q && !r && !minor) return "pawn";
-  if (q && !r && !minor) return "queen";
-  if (r && !q && !minor) return "rook";
-  if (minor && !q && !r) return "minor";
-  return "mixed";
+  if (q) return r || minor ? "queen-plus" : "queen";
+  if (r && minor) return "rook-minor";
+  return r ? "rook" : "minor";
 }
 
+/** The top decks to mix into one session: best score first, at most one per category so the session covers different skills. */
+export function topDecks<T extends { category: DrillCategory; score: number; stats: { due: number } }>(ranked: T[], n = 3): T[] {
+  const out: T[] = [];
+  for (const d of ranked) {
+    if (out.length >= n) break;
+    if (d.stats.due && !out.some((o) => o.category === d.category)) out.push(d);
+  }
+  return out;
+}

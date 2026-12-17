@@ -72,7 +72,8 @@ test("endgameKind", () => {
   assert.equal(endgameKind("8/5k2/8/8/8/8/r3PK2/R7 w - - 0 1"), "rook");
   assert.equal(endgameKind("8/5k2/8/2n5/8/8/4PK2/2B5 w - - 0 1"), "minor");
   assert.equal(endgameKind("8/5k2/8/2q5/8/8/4PK2/2Q5 w - - 0 1"), "queen");
-  assert.equal(endgameKind("8/5k2/8/2n5/8/8/r3PK2/2R5 w - - 0 1"), "mixed");
+  assert.equal(endgameKind("8/5k2/8/2n5/8/8/r3PK2/2R5 w - - 0 1"), "rook-minor");
+  assert.equal(endgameKind("8/5k2/8/2q5/8/8/r3PK2/2Q5 w - - 0 1"), "queen-plus");
 });
 
 test("undated cards weight the stake but stay out of recent counts", () => {
@@ -88,4 +89,11 @@ test("rankDecks: a deck with nothing in the last 90 days is dormant once the pla
   assert.equal(rankDecks([old, now], { now: NOW, halfLife: 182 })[0].id, "old");
   const ranked = rankDecks([old, now], { now: NOW, halfLife: 182, recentGames: 50 });
   assert.deepEqual(ranked.map((d) => [d.id, d.dormant]), [["now", false], ["old", true]]);
+});
+
+test("topDecks: one per category, skipping decks with nothing due", async () => {
+  const { topDecks } = await import("../src/lib/drills");
+  const d = (id: string, category: DeckInput["category"], score: number, due = 5) => ({ id, category, score, stats: { due } });
+  const out = topDecks([d("a", "tactics", 9), d("b", "tactics", 8), d("c", "openings", 7, 0), d("e", "endgame", 6), d("f", "openings", 5), d("g", "clock", 4)]);
+  assert.deepEqual(out.map((x) => x.id), ["a", "e", "f"]);
 });

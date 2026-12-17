@@ -88,7 +88,7 @@ export default function DrillsClient({ username }: { username: string }) {
   }, [router, username]);
 
   const maxScore = data?.decks[0]?.score ?? 1;
-  const top = data?.decks.slice(0, 3) ?? [];
+  const top = data ? data.top.map((id) => data.decks.find((d) => d.id === id)!).filter(Boolean) : [];
 
   return (
     <div className="w-full max-w-[1400px] mx-auto px-4 py-6 space-y-6">
@@ -147,7 +147,7 @@ export default function DrillsClient({ username }: { username: string }) {
         </section>
       )}
 
-      {data && !which && data.decks.length > 0 && (
+      {data && !which && top.length > 0 && (
         <section className={`rounded-2xl border bg-gradient-to-br p-5 md:p-6 ${CAT_TONE[top[0].category]} grid md:grid-cols-[1fr_auto] gap-5 items-center`}>
           <div className="space-y-3">
             <div className="text-xs uppercase tracking-wider text-zinc-300">Highest return right now</div>
@@ -165,6 +165,7 @@ export default function DrillsClient({ username }: { username: string }) {
                 );
               })}
             </ol>
+            <AreaBar categories={data.categories} />
             <p className="text-xs text-zinc-400 max-w-xl">
               Ranked by points lost in your {data.reviewedGames.toLocaleString()} reviewed games (win chance given up ÷ 100), recent games
               counting more, and less once you&apos;ve mastered a deck.
@@ -190,7 +191,7 @@ export default function DrillsClient({ username }: { username: string }) {
         const open = openCats.has(c.key);
         const shown = open ? decks : decks.slice(0, 4);
         return (
-          <section key={c.key} className="space-y-3">
+          <section key={c.key} id={`cat-${c.key}`} className="space-y-3 scroll-mt-20">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-tight">{c.icon} {c.title}</h2>
@@ -275,6 +276,29 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
       <div className="mt-auto flex items-center gap-2">
         <button onClick={onDrill} disabled={!s.due} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-40">{s.due ? "▶ Drill" : "All caught up"}</button>
         {d.href && <Link href={d.href} className="text-xs text-zinc-400 hover:text-white">Learn →</Link>}
+      </div>
+    </div>
+  );
+}
+
+/** Where the return is, by area: each category's share of the total deck score. */
+function AreaBar({ categories }: { categories: DrillsOverview["categories"] }) {
+  const live = categories.filter((c) => c.score > 0);
+  const total = live.reduce((a, c) => a + c.score, 0);
+  if (!total) return null;
+  return (
+    <div className="space-y-1.5 max-w-xl pt-1">
+      <div className="text-xs text-zinc-400">Where the return is, by area</div>
+      <div className="flex h-2.5 rounded-full overflow-hidden gap-px bg-white/5" role="img"
+        aria-label={live.map((c) => `${c.title} ${Math.round((c.score / total) * 100)}%`).join(", ")}>
+        {live.map((c) => <div key={c.key} className={CAT_BAR[c.key]} style={{ width: `${(c.score / total) * 100}%` }} title={`${c.title}: ${Math.round((c.score / total) * 100)}%`} />)}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-zinc-300">
+        {live.map((c) => (
+          <a key={c.key} href={`#cat-${c.key}`} className="inline-flex items-center gap-1 hover:text-white">
+            <span className={`w-2 h-2 rounded-full ${CAT_BAR[c.key]}`} />{c.title} {Math.round((c.score / total) * 100)}%
+          </a>
+        ))}
       </div>
     </div>
   );
