@@ -99,15 +99,31 @@
   opponent's mistake (`MoveFacts.opponentGift`) so the story is the chance missed. Missed replies get the
   `missed-punish` tag (trainer group "Let a mistake go", added on load for older reviews). Profile `chances`
   stats (PROFILE_VERSION 4) and a plan item "Punish your opponents' mistakes" (`?pattern=` opens that trainer group).
+- **Lessons** (`/lessons/<user>`; `src/lib/concepts.ts`, `lessons.ts` tested, `lessonData.ts`, `lessonCoach.ts`): the
+  weakness -> lesson pipeline. Each reviewed mistake (7%+ lost) is filed under one concept: new board-verified
+  concept facts in `facts.ts` (`conceptFacts`, tested: bishop walled in by its own pawn, knight on the rim, early queen,
+  king left in the centre, same piece twice in the opening) or the existing pattern tags (loose pieces, their threat,
+  forcing moves, punish the mistake, king shelter, pawn moves, centre, activity, development, trades, colour
+  complex, blunder check, clock). Concepts are ranked by points lost with games from the last 90 days counting double
+  (min 3 mistakes). A lesson: the principle and a plain-language idea that reaches beyond chess (hand-written in
+  `concepts.ts`), "ask yourself" questions, stats and 60-day trend; up to 3 examples from the player's games with
+  code-written notes (what their move changed, what was left loose, the threat, Stockfish's line and material result)
+  and both lines played on the board with chess.com-style badges; an optional "Coach's take" (free AI, given only the
+  verified notes; sentences naming unknown moves dropped; source labelled; cached in `lesson-takes.json`); a test on
+  the concept's due positions through `TrainRunner` (spaced repetition shared with the blindspot trainer).
+  chess.com-like look (warm greys, chunky green buttons, coach bubble) scoped to `.cc` in globals.css. The plan's
+  "recurring mistake" item now points at the top lesson (and absorbs the missed-chances item when that is the lesson).
+- **Leak history**: a 12-month chart per leak (repeats vs avoids), computed when the report is served. Fixed: two
+  habits at the same position used to share one counter in the 30-day trend; trends are now recomputed on serve.
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
 ## Suggested next steps (in order)
 
-1. **Opening lab, round 2.**
-   - Leak drills in the blindspot trainer's Practice queue (they already have spaced-repetition records).
-   - Scan favourites automatically after an import (today: the "Scan all" button).
-   - Leak trend over longer windows (a chart of repeats per month), now that each leak has a 30-day trend.
+1. **Stress testing and chess.com edge cases** (daily, aborted, Chess960, bots, missing ratings/ECO, no reviews; the
+   lessons API, scans and auto-refresh together on a big history). Then **Lichess import** as a third source.
+   - Lessons get sharper with more reviewed games (17 today for itzdenial): background review of more history (step 2).
+   - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
    Run it in a worker so the UI stays fast.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
