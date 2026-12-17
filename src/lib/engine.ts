@@ -25,7 +25,7 @@ class Engine {
       this.buf = lines.pop() ?? "";
       for (const l of lines) this.listener?.(l.trim());
     });
-    this.proc.on("exit", () => pool.splice(pool.indexOf(this), 1));
+    this.proc.on("exit", () => { pool.splice(pool.indexOf(this), 1); waiting.busy.delete(this); });
     this.ready = this.waitFor("readyok", ["uci", "setoption name Hash value 64", "isready"]);
   }
 
@@ -87,17 +87,43 @@ class Engine {
 }
 
 // Survive Next.js dev hot reloads without leaking engine processes.
-const g = globalThis as unknown as { __blindspotPool?: Engine[] };
+const g = globalThis as unknown as { __blindspotPool?: Engine[]; __blindspotWaiting?: Waiting };
 const pool: Engine[] = (g.__blindspotPool ??= []);
-let rr = 0;
 const POOL_SIZE = Math.max(1, Math.min(4, os.cpus().length - 2));
 
-function getEngine(): Engine {
+// The pool hands each search to the next free engine, and anything someone is waiting for on a page
+// goes before background work (the whole-history review, the refresh after an import). Searches
+// already running are never interrupted; a page waits at most for one background search per engine.
+type Job = (engine: Engine) => void;
+type Waiting = { now: Job[]; background: Job[]; busy: Set<Engine> };
+const waiting: Waiting = (g.__blindspotWaiting ??= { now: [], background: [], busy: new Set() });
+
+function pump() {
   while (pool.length < POOL_SIZE) pool.push(new Engine());
-  return pool[rr++ % pool.length];
+  for (const engine of pool) {
+    if (waiting.busy.has(engine)) continue;
+    const job = waiting.now.shift() ?? waiting.background.shift();
+    if (!job) return;
+    waiting.busy.add(engine);
+    job(engine);
+  }
 }
 
-export function analysePosition(fen: string, depth = 16, multipv = 3): Promise<PositionEval> {
+function schedule(fen: string, depth: number, multipv: number, background: boolean): Promise<PositionEval> {
+  return new Promise((resolve, reject) => {
+    const job: Job = (engine) => {
+      engine.analyse(fen, depth, multipv).then(resolve, reject).finally(() => {
+        waiting.busy.delete(engine);
+        pump();
+      });
+    };
+    (background ? waiting.background : waiting.now).push(job);
+    pump();
+  });
+}
+
+/** Analyse a position. `background` work waits behind anything a page is waiting for. */
+export function analysePosition(fen: string, depth = 16, multipv = 3, opts: { background?: boolean } = {}): Promise<PositionEval> {
   const chess = new Chess(fen);
   if (chess.isGameOver()) {
     // No moves to search: score terminal positions directly.
@@ -110,7 +136,7 @@ export function analysePosition(fen: string, depth = 16, multipv = 3): Promise<P
       lines: [{ uci: [], san: [], cp: mated ? (whiteToMove ? -10000 : 10000) : 0, mate: null }],
     });
   }
-  return getEngine().analyse(fen, depth, multipv);
+  return schedule(fen, depth, multipv, !!opts.background);
 }
 
 export function uciToSan(fen: string, uci: string[]): string[] {

@@ -144,18 +144,31 @@
   instead of thousands of ~130 KB review files (profile rebuild 25 ms). `writeJson` uses unique temp names so two
   jobs saving the same file can't break each other's rename.
 
+- **Maia on the Lichess scale** (`ratingScale.ts`, tested): Maia's models are Lichess ratings, so a chess.com
+  player's recent blitz median is converted with the ChessGoals table (July 2026, chess.com blitz -> Lichess blitz)
+  before picking a model. `profile.lichessLevel` (PROFILE_VERSION 5). itzdenial: 1366 mixed -> ~1280 blitz ->
+  1662 Lichess, so the 1700 model instead of 1400. Trainer notes say "players at your level (Lichess N)". No
+  published table exists for chess.com rapid or bullet; those fall back to the blitz table.
+- **Engine priorities** (`engine.ts`): the pool hands each search to the next free engine, and page requests go
+  before background work (whole-history review, refresh after import). A page waits for at most one background
+  search per engine.
+- **Ask the coach** (`ask.ts` tested, `askCoach.ts`, `/api/ask`, `AskCoach.tsx`): a chat under the review for
+  the position on the board. Code reads the moves a question names (lowercase letters, castling with zeros, b-pawn
+  vs bishop) and checks they are legal; Stockfish judges each (plus the played and best moves); code describes each
+  line (`lineOutcome`, `conceptFacts`, `moveIdea`). The free AI answers from those facts only; sentences naming
+  unchecked moves are dropped, with a rules answer if nothing is left. Verdicts are streamed first (~2-8 s), the
+  coach's answer after (free Gemini can take a minute when busy). Clicking a move in a line plays it on the board.
+  Hidden while "Quiz me first" is asking.
+
 ## Suggested next steps (in order)
 
 1. **Follow-ups from Lichess and the stress test.**
-   - Maia's models are on Lichess's rating scale, but chess.com players pick a model by their chess.com rating, so
-     they get a slightly weaker model than their level. Add a chess.com-to-Lichess conversion before `maiaRating`.
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
      and they get recomputed later). Serialize those writes.
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
 2. **After the whole-history review finishes**: check the lessons and plan on thousands of games (ranking,
    recency weighting, example choice), and consider re-reviewing lesson examples at full depth automatically.
-3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
-   first.
+3. **Ask the coach, next:** ask from the lessons and trainer too; cache answers per position and question.
 4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
 
 ## Known limitations

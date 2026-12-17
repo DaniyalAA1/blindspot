@@ -99,7 +99,7 @@ async function run(username: string, job: Job) {
     status.current = `vs ${opp}, ${when}`;
     await save();
     try {
-      const a = await analyzeAndTag(username, game, undefined, { depth: BACKFILL_DEPTH, rebuild: false });
+      const a = await analyzeAndTag(username, game, undefined, { depth: BACKFILL_DEPTH, rebuild: false, background: true });
       status.mistakes += a.moments.filter((m) => m.winLoss >= 10).length;
       status.thisRun++;
       status.reviewed++;

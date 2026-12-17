@@ -3,6 +3,7 @@ import { BACKFILL_DEPTH } from "@/lib/backfillPlan";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import AskCoach from "./AskCoach";
 import Board, { type BoardArrow, type BoardBadge } from "./Board";
 import EvalBar from "./EvalBar";
 import EvalGraph from "./EvalGraph";
@@ -82,6 +83,8 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const [explaining, setExplaining] = useState(false);
   const [useAI, setUseAI] = useState(true);
   const [demo, setDemo] = useState<Demo | null>(null);
+  // A line from "Ask the coach" shown on the board; only while the board stays on the position it was asked at.
+  const [preview, setPreview] = useState<{ at: number; uci: string[]; plies: number } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [quizFirst, setQuizFirst] = useState(() => readPref("blindspot-quiz-first", true));
@@ -336,6 +339,10 @@ export default function ReviewClient({ username, id }: { username: string; id: s
       return { fen: root, last: prev ? { from: prev.uci.slice(0, 2), to: prev.uci.slice(2, 4) } : null, lastSan: null,
         arrows: [] as BoardArrow[], highlights: [] as string[], mode: "quiz" as const, badge: null };
     }
+    if (preview && preview.at === idx && !demo && idx < game.plies.length) {
+      const { fen, last, lastSan } = playUci(game.plies[idx].fenBefore, preview.uci.slice(0, preview.plies));
+      return { fen, last, lastSan, arrows: [] as BoardArrow[], highlights: [] as string[], mode: "demo" as const, badge: null };
+    }
     if (demo && moment) {
       const line = lines.find((l) => l.label === demo.line);
       const root = game.plies[moment - 1].fenBefore;
@@ -359,7 +366,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
     }
     return { fen, last: p ? { from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) } : null, lastSan: p?.san ?? null,
       arrows, highlights: [] as string[], mode: "game" as const, badge };
-  }, [game, idx, demo, moment, lines, analysis, quizActive, quiz]);
+  }, [game, idx, demo, moment, lines, analysis, quizActive, quiz, preview]);
 
   const tactics = useMemo(() => (view ? tacticsShown(view.fen, view.last, view.lastSan) : []), [view]);
 
@@ -400,6 +407,14 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const loser = game.white.result === "win" ? game.black : game.white;
   const resultText = game.userResult === "draw" ? "Draw" : game.userResult === "win" ? "You won" : game.userResult === "loss" ? "You lost" : "";
   const reason = END_REASON[game.userResult === "draw" ? game.white.result : loser.result] ?? "";
+
+  // "Ask the coach" asks about the position on the board: the move about to be played from it.
+  const askPly = idx < n ? game.plies[idx] : null;
+  const showAskLine = (uci: string[], plies: number) => {
+    stopAnim();
+    setDemo(null);
+    setPreview(plies ? { at: idx, uci, plies } : null);
+  };
 
   const setQuizPref = (v: boolean) => {
     setQuizFirst(v);
@@ -726,6 +741,12 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </section>
         )}
 
+        {analysis && askPly && !quizActive && (
+          <AskCoach key={idx} username={username} id={id} ply={idx + 1} useAI={useAI}
+            label={`before ${askPly.moveNumber}${askPly.color === "w" ? "." : "…"} ${askPly.san}`} mover={askPly.color === "w" ? "White" : "Black"}
+            shown={preview && preview.at === idx && !demo ? { uci: preview.uci[0], plies: preview.plies } : null}
+            onShowLine={showAskLine} />
+        )}
         {analysis && analysis.depth <= BACKFILL_DEPTH && !progress && (
           <p className="text-xs rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-200 px-3 py-2">
             Quick review (Stockfish depth {analysis.depth}, from the whole-history review): it finds most mistakes, but the best move can be off.{" "}

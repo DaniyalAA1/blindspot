@@ -44,14 +44,14 @@ export function moveAccuracy(winLoss: number): number {
 
 export async function analyzeGame(
   game: Game,
-  opts: { depth?: number; onProgress?: (done: number, total: number) => void } = {},
+  opts: { depth?: number; background?: boolean; onProgress?: (done: number, total: number) => void } = {},
 ): Promise<GameAnalysis> {
   const depth = opts.depth ?? DEFAULT_DEPTH;
   const fens = [game.plies[0]?.fenBefore ?? new Chess().fen(), ...game.plies.map((p) => p.fenAfter)];
   let done = 0;
   const evals = await Promise.all(
     fens.map((fen) =>
-      analysePosition(fen, depth, 3).then((e) => {
+      analysePosition(fen, depth, 3, { background: opts.background }).then((e) => {
         opts.onProgress?.(++done, fens.length);
         return e;
       }),

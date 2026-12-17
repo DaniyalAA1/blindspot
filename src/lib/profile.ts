@@ -21,9 +21,9 @@ export async function analyzeAndTag(
   username: string,
   game: Game,
   onProgress?: (done: number, total: number) => void,
-  opts: { depth?: number; rebuild?: boolean } = {},
+  opts: { depth?: number; rebuild?: boolean; background?: boolean } = {},
 ): Promise<GameAnalysis> {
-  const analysis = await analyzeGame(game, { onProgress, depth: opts.depth });
+  const analysis = await analyzeGame(game, { onProgress, depth: opts.depth, background: opts.background });
   analysis.moments = tagMoments(game, analysis);
   await saveAnalysis(username, analysis);
   if (opts.rebuild !== false) await rebuildProfile(username);

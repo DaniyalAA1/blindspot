@@ -99,7 +99,7 @@ async function runTask(username: string, task: RefreshTask, onProgress: (d: numb
   if (task.kind === "analyze") {
     const game = await loadGame(username, task.gameId);
     if (!game) return { text: "" };
-    const a = await analyzeAndTag(username, game, onProgress);
+    const a = await analyzeAndTag(username, game, onProgress, { background: true });
     const opp = (game.userColor === "w" ? game.black : game.white).username;
     const count = a.moments.filter((m) => m.winLoss >= 10).length;
     return { text: `vs ${opp}: ${count} mistake${count === 1 ? "" : "s"}`, count };
