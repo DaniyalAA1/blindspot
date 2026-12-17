@@ -8,6 +8,7 @@ export interface MomentPuzzle {
   gameId: string;
   ply: number;
   san: string;
+  uci: string; // the move played
   moveNumber: number;
   color: Color;
   classification: string;
@@ -41,6 +42,7 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
         gameId: game.id,
         ply: m.ply,
         san: m.san,
+        uci: ply.uci,
         moveNumber: ply.moveNumber,
         color: ply.color,
         classification: m.classification,

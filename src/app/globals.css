@@ -149,3 +149,31 @@ input[type="range"].scrubber {
     transition-duration: 1ms !important;
   }
 }
+
+/* ---- Lessons page: chess.com-style review look (warm greys, chunky green buttons, coach bubble). Scoped to .cc. ---- */
+.cc { --cc-bg: #312e2b; --cc-panel: #262421; --cc-panel-2: #21201d; --cc-line: #3c3a37; --cc-text: #ffffff; --cc-muted: #bababa; --cc-green: #81b64c; --cc-green-dark: #45753c; }
+.cc { background: var(--cc-bg); color: var(--cc-text); }
+.cc-panel { background: var(--cc-panel); border-radius: 10px; }
+.cc-panel-2 { background: var(--cc-panel-2); }
+.cc-muted { color: var(--cc-muted); }
+.cc-btn {
+  background: var(--cc-green); color: #fff; font-weight: 800; border-radius: 10px;
+  box-shadow: 0 4px 0 0 var(--cc-green-dark); transition: background 120ms, transform 80ms, box-shadow 80ms;
+}
+.cc-btn:hover { background: #a3d160; }
+.cc-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 0 var(--cc-green-dark); }
+.cc-btn:disabled { opacity: 0.45; pointer-events: none; }
+.cc-btn-grey {
+  background: #45423e; color: #fff; font-weight: 700; border-radius: 10px;
+  box-shadow: 0 4px 0 0 #2b2926; transition: background 120ms, transform 80ms, box-shadow 80ms;
+}
+.cc-btn-grey:hover { background: #55524d; }
+.cc-btn-grey:active { transform: translateY(3px); box-shadow: 0 1px 0 0 #2b2926; }
+.cc-bubble { position: relative; background: #fff; color: #312e2b; border-radius: 12px; }
+.cc-bubble::before {
+  content: ""; position: absolute; left: -8px; top: 18px; border-width: 8px 8px 8px 0;
+  border-style: solid; border-color: transparent #fff transparent transparent;
+}
+.cc-tab { color: var(--cc-muted); border-bottom: 3px solid transparent; }
+.cc-tab[data-on="true"] { color: #fff; border-color: var(--cc-green); }
+.cc-progress { background: #1a1917; border-radius: 999px; overflow: hidden; }

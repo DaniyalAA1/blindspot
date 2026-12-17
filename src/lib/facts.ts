@@ -711,3 +711,166 @@ export function moveIdea(fen: string, uci: string): MoveIdea | null {
   if (mv.piece === "p") return { kind: "pawn", text: `pawn to ${mv.to}: gains space` };
   return { kind: "reposition", text: `reroutes the ${piece} to ${mv.to}` };
 }
+
+// --------------------------------------------------------------------------
+// Concept facts: positional ideas a mistake touched, read off the board. Each one compares the move
+// played with Stockfish's move, so "your move did X, the better move did not" is always true.
+
+export type ConceptId = "blocked-bishop" | "knight-rim" | "early-queen" | "king-center" | "same-piece-twice";
+
+export interface ConceptFact {
+  id: ConceptId;
+  text: string; // one sentence, written by code, safe to show as-is
+  squares: string[]; // squares worth highlighting on the board
+  arrows: { from: string; to: string }[];
+}
+
+const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+/** Squares a bishop on `from` sees: empty squares plus the first enemy piece on each diagonal. */
+export function bishopReach(chess: Chess, from: string): string[] {
+  const me = chess.get(from as Square)?.color;
+  const out: string[] = [];
+  for (const [df, dr] of DIAGONALS) {
+    let f = fileOf(from) + df, r = rankOf(from) + dr;
+    while (f >= 0 && f < 8 && r >= 1 && r <= 8) {
+      const p = chess.get(sq(f, r));
+      if (p && p.color === me) break;
+      out.push(sq(f, r));
+      if (p) break;
+      f += df; r += dr;
+    }
+  }
+  return out;
+}
+
+function knightReach(chess: Chess, from: string): number {
+  const me = chess.get(from as Square)?.color;
+  let n = 0;
+  for (const [df, dr] of [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]]) {
+    const f = fileOf(from) + df, r = rankOf(from) + dr;
+    if (f < 0 || f > 7 || r < 1 || r > 8) continue;
+    if (chess.get(sq(f, r))?.color !== me) n++;
+  }
+  return n;
+}
+
+function playUciOn(fen: string, uci: string | null | undefined) {
+  if (!uci) return null;
+  const chess = new Chess(fen);
+  try {
+    const mv = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return { chess, mv };
+  } catch {
+    return null;
+  }
+}
+
+const HOME_MINORS: Record<Color, Record<string, string>> = {
+  w: { b1: "n", g1: "n", c1: "b", f1: "b" },
+  b: { b8: "n", g8: "n", c8: "b", f8: "b" },
+};
+
+function undevelopedMinors(chess: Chess, color: Color): string[] {
+  return Object.entries(HOME_MINORS[color]).filter(([s, t]) => {
+    const p = chess.get(s as Square);
+    return p?.color === color && p.type === t;
+  }).map(([s]) => s);
+}
+
+/**
+ * The positional concepts a move ran into, compared with Stockfish's move. Only call it for moves the
+ * engine already judged as mistakes: the facts are true, the engine says they mattered.
+ */
+export function conceptFacts(fen: string, playedUci: string, bestUci: string | null): ConceptFact[] {
+  const played = playUciOn(fen, playedUci);
+  if (!played || playedUci === bestUci) return [];
+  const best = playUciOn(fen, bestUci);
+  const before = new Chess(fen);
+  const me = before.turn() as Color;
+  const { mv, chess: after } = played;
+  const fullmove = Number(fen.split(" ")[5]) || 1;
+  const out: ConceptFact[] = [];
+  const isCastle = (m: { flags: string } | undefined) => !!m && (m.flags.includes("k") || m.flags.includes("q"));
+
+  // 1. A bishop walled in by its own pawn (pawns can't step back out of the way): its view shrinks to a few
+  // squares, while the best move keeps it open.
+  if (mv.piece === "p") {
+    for (const s of SQUARES) {
+      const p = before.get(s);
+      if (!p || p.color !== me || p.type !== "b" || s === mv.from) continue;
+      const was = bishopReach(before, s).length;
+      const now = after.get(s)?.type === "b" ? bishopReach(after, s).length : was;
+      const withBest = best && best.mv.from !== s && best.chess.get(s)?.type === "b" ? bishopReach(best.chess, s).length : null;
+      if (was - now >= 2 && now <= 4 && withBest !== null && withBest >= now + 2) {
+        out.push({
+          id: "blocked-bishop",
+          text: `${mv.san} put a pawn on ${mv.to}, in front of your bishop on ${s}: it went from seeing ${was} squares to ${now}. After ${best!.mv.san} it would still see ${withBest}.`,
+          squares: [s, mv.to],
+          arrows: [],
+        });
+        break;
+      }
+    }
+  }
+
+  // 2. A knight to the edge of the board, where it covers half the squares it could.
+  if (mv.piece === "n" && !mv.captured && (mv.to[0] === "a" || mv.to[0] === "h") && !(best?.mv.piece === "n" && /^[ah]/.test(best.mv.to))) {
+    const was = knightReach(before, mv.from);
+    const now = knightReach(after, mv.to);
+    if (now < was) {
+      out.push({
+        id: "knight-rim",
+        text: `${mv.san} took your knight from ${mv.from} (${was} squares) to the edge on ${mv.to} (${now} squares).`,
+        squares: [mv.to],
+        arrows: [{ from: mv.from, to: mv.to }],
+      });
+    }
+  }
+
+  // 3. The queen out early while minor pieces still sit at home.
+  const home = undevelopedMinors(before, me);
+  if (mv.piece === "q" && !mv.captured && fullmove <= 10 && home.length >= 2 && best?.mv.piece !== "q") {
+    out.push({
+      id: "early-queen",
+      text: `${mv.san} moved your queen on move ${fullmove} while ${home.length} minor pieces (${home.join(", ")}) were still at home. ${best?.mv.san ?? "The engine's move"} gets on with development.`,
+      squares: home,
+      arrows: [{ from: mv.from, to: mv.to }],
+    });
+  }
+
+  // 4. The king left in the center: the best move castles, or the played move gives up castling for good.
+  const kingSq = SQUARES.find((s) => before.get(s)?.type === "k" && before.get(s)?.color === me)!;
+  const rights = (fen.split(" ")[2] ?? "-").split("").filter((c) => (me === "w" ? c === c.toUpperCase() : c === c.toLowerCase()) && c !== "-");
+  if (fullmove <= 25 && /^[de]/.test(kingSq) && rights.length && !isCastle(mv)) {
+    if (isCastle(best?.mv)) {
+      out.push({
+        id: "king-center",
+        text: `Your king was still on ${kingSq} on move ${fullmove}; ${best!.mv.san} would have castled it to safety.`,
+        squares: [kingSq],
+        arrows: [{ from: best!.mv.from, to: best!.mv.to }],
+      });
+    } else if (mv.piece === "k") {
+      out.push({
+        id: "king-center",
+        text: `${mv.san} moved your king and gave up castling: it is stuck in the middle on ${mv.to}.`,
+        squares: [mv.to],
+        arrows: [{ from: mv.from, to: mv.to }],
+      });
+    }
+  }
+
+  // 5. The same piece again in the opening, while others wait at home (and it was not under attack).
+  const attacked = before.attackers(mv.from as Square, other(me)).length > 0;
+  const developsBest = best && (HOME_MINORS[me][best.mv.from] === best.mv.piece || isCastle(best.mv));
+  if (fullmove <= 12 && ["n", "b", "q"].includes(mv.piece) && !mv.captured && !mv.san.includes("+") && !attacked
+    && HOME_MINORS[me][mv.from] !== mv.piece && home.length >= 2 && developsBest && !out.some((c) => c.id === "early-queen")) {
+    out.push({
+      id: "same-piece-twice",
+      text: `${mv.san} moved your ${NAME[mv.piece]} again on move ${fullmove}, with ${home.join(", ")} still undeveloped. ${best!.mv.san} brings a new piece into play.`,
+      squares: home,
+      arrows: [{ from: mv.from, to: mv.to }],
+    });
+  }
+  return out;
+}

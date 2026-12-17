@@ -199,3 +199,33 @@ test("move idea: what a quiet move is for, from the board", () => {
   assert.ok(idea && ["improve", "restrict"].includes(idea.kind), JSON.stringify(idea));
   assert.equal(moveIdea(start, "e2e5"), null, "illegal moves have no idea");
 });
+
+test("concept facts: a pawn walls in its own bishop", async () => {
+  const { conceptFacts, bishopReach } = await import("../src/lib/facts");
+  const fen = "4k3/8/8/8/8/8/PBP2PPP/6K1 w - - 0 1";
+  assert.equal(bishopReach(new Chess(fen), "b2").length, 9);
+  const [c] = conceptFacts(fen, "c2c3", "g1h1");
+  assert.equal(c?.id, "blocked-bishop");
+  assert.match(c.text, /from seeing 9 squares to 3/);
+  assert.deepEqual(conceptFacts(fen, "c2c3", "c2c3"), [], "nothing when the move was Stockfish's");
+  assert.deepEqual(conceptFacts(fen, "c2c3", "b2a3").filter((x) => x.id === "blocked-bishop"), [], "the best move moves that bishop: no fair comparison");
+});
+
+test("concept facts: knight on the rim, early queen, same piece twice", async () => {
+  const { conceptFacts } = await import("../src/lib/facts");
+  const afterNc6 = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+  const rim = conceptFacts(afterNc6, "f3h4", "f1b5");
+  assert.ok(rim.some((c) => c.id === "knight-rim" && /\(5 squares\).*\(3 squares\)/.test(c.text)));
+  const twice = conceptFacts(afterNc6, "f3g5", "f1c4");
+  assert.deepEqual(twice.map((c) => c.id), ["same-piece-twice"]);
+  const queen = conceptFacts("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "d1h5", "g1f3");
+  assert.deepEqual(queen.map((c) => c.id), ["early-queen"]);
+});
+
+test("concept facts: king left in the center when castling was best", async () => {
+  const { conceptFacts } = await import("../src/lib/facts");
+  const fen = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+  assert.ok(conceptFacts(fen, "a2a3", "e1g1").some((c) => c.id === "king-center"));
+  assert.ok(conceptFacts(fen, "e1f1", "b5c6").some((c) => c.id === "king-center" && /gave up castling/.test(c.text)));
+  assert.ok(!conceptFacts(fen, "a2a3", "b5c6").some((c) => c.id === "king-center"));
+});

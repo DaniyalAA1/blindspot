@@ -218,3 +218,11 @@ export async function loadMaiaCache(username: string): Promise<Record<string, Re
 export async function saveMaiaCache(username: string, cache: Record<string, Record<string, number>>): Promise<void> {
   await writeJson(path.join(userDir(username), "maia.json"), cache);
 }
+
+// ---- Lessons: the coach's take on each example, keyed "<concept>|<gameId>:<ply>" ----
+export async function loadLessonTakes<T>(username: string): Promise<Record<string, T>> {
+  return (await readJson<Record<string, T>>(path.join(userDir(username), "lesson-takes.json"))) ?? {};
+}
+export async function saveLessonTakes(username: string, takes: Record<string, unknown>): Promise<void> {
+  await writeJson(path.join(userDir(username), "lesson-takes.json"), takes);
+}

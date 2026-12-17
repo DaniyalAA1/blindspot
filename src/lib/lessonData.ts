@@ -1,0 +1,180 @@
+// Builds the player's lessons from their reviewed games (server only).
+// Stockfish judged every move; facts.ts says what happened on the board; concepts.ts says what idea it
+// teaches. Every sentence in an example is written by code from those facts.
+import { findChances } from "./chances";
+import { CONCEPTS, primaryConcept, type Concept, type ConceptKey } from "./concepts";
+import { Chess } from "chess.js";
+import { conceptFacts, hangingPieces, moveFacts, moveIdea, NAME, type ConceptFact } from "./facts";
+import { rankLessons, type LessonMoment, type LessonRank } from "./lessons";
+import { loadMoments, type MomentPuzzle } from "./moments";
+import { parseTimeControl } from "./pgn";
+import { listAnalyzedIds, loadAnalysis, loadGame } from "./store";
+import { dueOrder, type TrainItem } from "./training";
+
+export interface LessonExample {
+  key: string;
+  gameId: string;
+  ply: number;
+  fen: string;
+  color: "w" | "b";
+  moveLabel: string; // "14.Nh4" or "9...Qh4"
+  san: string;
+  bestSan: string;
+  winLoss: number;
+  opponent: string;
+  date: number; // unix seconds
+  playedLine: string[]; // uci: the move played, then how the game could go
+  playedSan: string[];
+  bestLine: string[]; // uci: Stockfish's move and continuation
+  bestSan2: string[];
+  notes: string[]; // code-written sentences: what happened, and what the better move does
+  squares: string[]; // to highlight
+  arrows: { from: string; to: string }[];
+  gameHref: string;
+}
+
+export type LessonView = Omit<LessonRank, "examples" | "practice"> & {
+  info: Concept;
+  exampleViews: LessonExample[];
+  items: TrainItem[]; // the test: due positions of this concept from the player's games
+  total: number; // all its positions, due or not
+};
+
+export interface LessonsPayload {
+  reviewedGames: number;
+  mistakes: number; // reviewed mistakes considered
+  lessons: LessonView[];
+}
+
+const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
+
+/** Concept facts for a reviewed mistake, cached by position + moves (pure function of its inputs). */
+const factCache = new Map<string, ConceptFact[]>();
+function factsFor(m: Pick<MomentPuzzle, "fen" | "uci" | "bestUci">): ConceptFact[] {
+  const k = `${m.fen}|${m.uci}|${m.bestUci}`;
+  let v = factCache.get(k);
+  if (!v) {
+    try { v = conceptFacts(m.fen, m.uci, m.bestUci); } catch { v = []; }
+    factCache.set(k, v);
+  }
+  return v;
+}
+
+async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKey): Promise<LessonExample | null> {
+  const [game, analysis] = await Promise.all([loadGame(username, m.gameId), loadAnalysis(username, m.gameId)]);
+  const a = analysis?.plies[m.ply - 1];
+  const ply = game?.plies[m.ply - 1];
+  if (!game || !analysis || !a || !ply) return null;
+  const f = moveFacts(ply, a, game.plies[m.ply], parseTimeControl(game.timeControl)?.base ?? null);
+  const played = f.lines.find((l) => l.label === "played");
+  const best = f.lines.find((l) => l.label === "best");
+  const facts = factsFor(m).filter((c) => c.id === concept);
+
+  const notes: string[] = [];
+  const squares: string[] = [];
+  const arrows: { from: string; to: string }[] = [];
+  if (concept === "what-changed") {
+    const c = findChances(analysis.plies, game.userColor).find((x) => x.replyPly === m.ply);
+    if (c) {
+      const op = game.plies[c.oppPly - 1];
+      notes.push(`Your opponent had just played ${num(op.moveNumber, op.color, c.oppSan)}, a mistake worth +${c.gift}% to you.`);
+      arrows.push({ from: op.uci.slice(0, 2), to: op.uci.slice(2, 4) });
+      // What their move changed: their pieces that were safe before it and are loose after it.
+      const was = new Set(hangingPieces(new Chess(op.fenBefore), op.color).map((h) => h.square));
+      const loose = hangingPieces(new Chess(op.fenAfter), op.color).filter((h) => !was.has(h.square));
+      if (loose.length) {
+        notes.push(`What changed: it left ${loose.map((h) => `their ${NAME[h.piece]} on ${h.square}`).join(" and ")} loose.`);
+        squares.push(...loose.map((h) => h.square));
+      }
+    }
+  }
+  for (const c of facts) {
+    notes.push(c.text);
+    squares.push(...c.squares);
+    arrows.push(...c.arrows);
+  }
+  if (!facts.length && f.played.leftHanging.length) {
+    notes.push(`${m.san} left ${f.played.leftHanging.map((h) => `your ${NAME[h.piece]} on ${h.square}`).join(" and ")} without enough protection.`);
+    squares.push(...f.played.leftHanging.map((h) => h.square));
+  }
+  if (f.played.allowsThreat && f.played.threatNotes.length) notes.push(`After ${m.san}, ${f.played.threatNotes.join("; ")}.`);
+  else if (played && played.sanLine.length > 1) {
+    const swing = played.notes.find((n) => n.startsWith("After this line"));
+    notes.push(`Stockfish's answer to ${m.san}: ${played.sanLine.slice(1, 5).join(" ")}${swing ? `. ${swing.replace("After this line", "At the end of it,")}` : ""}.`);
+  }
+  const idea = m.bestUci ? moveIdea(m.fen, m.bestUci) : null;
+  notes.push(`Better was ${m.bestSan}${idea ? ` (${idea.text})` : ""}. Your move gave up ${m.winLoss}% win chance.`);
+  if (best && best.sanLine.length > 1) {
+    const swing = best.notes.find((n) => n.startsWith("After this line"));
+    notes.push(`Stockfish's line: ${best.sanLine.slice(0, 5).join(" ")}${swing ? `. ${swing.replace("After this line", "At the end of it,")}` : ""}.`);
+  }
+
+  return {
+    key: `${m.gameId}:${m.ply}`,
+    gameId: m.gameId,
+    ply: m.ply,
+    fen: m.fen,
+    color: m.color,
+    moveLabel: num(m.moveNumber, m.color, m.san),
+    san: m.san,
+    bestSan: m.bestSan ?? "",
+    winLoss: m.winLoss,
+    opponent: m.opponent,
+    date: m.endTime,
+    playedLine: (played?.uciLine ?? [m.uci]).slice(0, 4),
+    playedSan: (played?.sanLine ?? [m.san]).slice(0, 4),
+    bestLine: (best?.uciLine ?? (m.bestUci ? [m.bestUci] : [])).slice(0, 4),
+    bestSan2: (best?.sanLine ?? (m.bestSan ? [m.bestSan] : [])).slice(0, 4),
+    notes,
+    squares: [...new Set(squares)],
+    arrows,
+    gameHref: `/review/${encodeURIComponent(username)}/${m.gameId}?ply=${m.ply}`,
+  };
+}
+
+export async function buildLessons(username: string, max = 6): Promise<LessonsPayload> {
+  const [moments, ids] = await Promise.all([loadMoments(username), listAnalyzedIds(username)]);
+  const reviewed = (await Promise.all(ids.map((id) => loadGame(username, id))))
+    .filter((g) => g !== null).map((g) => ({ gameId: g!.id, endTime: g!.endTime }));
+
+  const usable = moments.filter((m) => m.winLoss >= 7 && m.bestUci);
+  const byKey = new Map<string, MomentPuzzle>();
+  const lm: LessonMoment[] = [];
+  for (const m of usable) {
+    const facts = factsFor(m);
+    const concept = primaryConcept(m.tags, facts.map((c) => c.id));
+    if (!concept) continue;
+    const key = `${m.gameId}:${m.ply}`;
+    byKey.set(key, m);
+    lm.push({
+      key, gameId: m.gameId, endTime: m.endTime, winLoss: m.winLoss, concept,
+      specific: facts.some((c) => c.id === concept),
+      solved: m.puzzle ? m.puzzle.streak > 0 : null,
+    });
+  }
+
+  const ranks = rankLessons(lm, reviewed, { max });
+  const u = encodeURIComponent(username);
+  const lessons = await Promise.all(ranks.map(async (r): Promise<LessonView> => {
+    const exampleViews = (await Promise.all(r.examples.map((k) => exampleView(username, byKey.get(k)!, r.concept)))).filter((x) => x !== null);
+    const items: TrainItem[] = r.practice.map((k) => byKey.get(k)!).map((m) => ({
+      id: `m:${m.gameId}:${m.ply}`,
+      puzzleKey: `${m.gameId}:${m.ply}`,
+      source: "blindspot" as const,
+      fen: m.fen,
+      color: m.color,
+      title: `${CONCEPTS[r.concept].title}: vs ${m.opponent}`,
+      context: `In the game you played ${num(m.moveNumber, m.color, m.san)} and gave up ${m.winLoss}% win chance. Use the idea: ${CONCEPTS[r.concept].ask[0]}`,
+      cost: m.winLoss,
+      timeLimit: null,
+      gameHref: `/review/${u}/${m.gameId}?ply=${m.ply}`,
+      puzzle: m.puzzle,
+      goodUcis: m.bestUci ? [m.bestUci] : [],
+      learnable: null,
+      playedUci: m.uci,
+    }));
+    const { examples: _examples, practice: _practice, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { ...rest, info: CONCEPTS[r.concept], exampleViews, items: dueOrder(items).slice(0, 8), total: items.length };
+  }));
+  return { reviewedGames: reviewed.length, mistakes: lm.length, lessons };
+}
