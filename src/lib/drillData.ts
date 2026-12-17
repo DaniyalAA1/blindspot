@@ -9,9 +9,10 @@ import { openingFamily } from "./pgn";
 import { trendOf, type Trend } from "./progress";
 import { getProfile } from "./profile";
 import { siteOf } from "./players";
-import { listAnalyzedIds, loadDrillTags, loadGameMap, saveDrillTags } from "./store";
+import { listAnalyzedIds, loadDrillTags, loadGameMap, loadTrainingLog, saveDrillTags } from "./store";
+import { scorePct } from "./openings";
 import { attachLearnability, trainingPools } from "./trainPools";
-import type { TrainItem } from "./training";
+import type { LogEntry, TrainItem } from "./training";
 
 const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
 const sideName = (c: "w" | "b") => (c === "w" ? "White" : "Black");
@@ -177,7 +178,11 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
 }
 
 export interface DrillsOverview {
-  decks: (Deck & { trend: { status: Trend; recentRate: number; earlierRate: number } | null })[];
+  decks: (Deck & {
+    trend: { status: Trend; recentRate: number; earlierRate: number } | null;
+    practice: { n: number; solved: number }; // first tries in the last 30 days
+    opening: { games: number; score: number } | null; // for opening decks: games and score in that opening
+  })[];
   categories: { key: DrillCategory; title: string; icon: string; blurb: string; score: number; decks: number }[];
   totals: { positions: number; due: number; mastered: number };
   top: string[]; // deck ids of "your top 3 weaknesses"
@@ -186,16 +191,30 @@ export interface DrillsOverview {
 }
 
 export async function drillsOverview(username: string): Promise<DrillsOverview> {
-  const [inputs, ids, byGame] = await Promise.all([deckInputs(username), listAnalyzedIds(username), loadGameMap(username)]);
+  const [allInputs, ids, byGame, profile, log] = await Promise.all([
+    deckInputs(username), listAnalyzedIds(username), loadGameMap(username), getProfile(username), loadTrainingLog<LogEntry>(username),
+  ]);
+  // Openings: only the ones the player actually plays (10+ games), with their record in them.
+  const openingStat = new Map(profile.openings.map((o) => [`op:${o.color}:${o.name}`, o]));
+  const inputs = allInputs.filter((d) => d.category !== "openings" || (openingStat.get(d.id)?.games ?? 0) >= 10);
+  const monthAgo = Date.now() - 30 * 86_400_000;
+  const tries = new Map<string, boolean>();
+  for (const e of log) if (e.t >= monthAgo) tries.set(e.id, e.solved); // latest first try per position
+  const practiceOf = new Map(inputs.map((d) => {
+    const mine = d.cards.map((c) => tries.get(c.item.id)).filter((x) => x !== undefined);
+    return [d.id, { n: mine.length, solved: mine.filter(Boolean).length }];
+  }));
   const since = Date.now() / 1000 - 90 * 86_400;
   const times = ids.map((id) => byGame.get(id)?.endTime ?? 0);
   const recentGames = times.filter((t) => t >= since).length;
   const yearGames = times.filter((t) => t < since && t >= since - 365 * 86_400).length;
   // Happening less or more: positions per reviewed game, last 90 days vs the year before.
   const decks = rankDecks(inputs, { recentGames }).map((d) => {
-    if (recentGames < 10 || yearGames < 20 || d.id.startsWith("clk:fast") || d.id === "pos:plan") return { ...d, trend: null };
+    const o = openingStat.get(d.id);
+    const extra = { practice: practiceOf.get(d.id)!, opening: o ? { games: o.games, score: Math.round(scorePct({ w: o.wins, d: o.draws, l: o.losses })) } : null };
+    if (recentGames < 10 || yearGames < 20 || d.id.startsWith("clk:fast") || d.id === "pos:plan") return { ...d, ...extra, trend: null };
     const recentRate = d.stats.recent / recentGames, earlierRate = d.stats.earlier / yearGames;
-    return { ...d, trend: { status: trendOf(earlierRate, recentRate), recentRate: Math.round(recentRate * 100) / 100, earlierRate: Math.round(earlierRate * 100) / 100 } };
+    return { ...d, ...extra, trend: { status: trendOf(earlierRate, recentRate), recentRate: Math.round(recentRate * 100) / 100, earlierRate: Math.round(earlierRate * 100) / 100 } };
   });
   const categories = (Object.keys(CATEGORIES) as DrillCategory[]).map((key) => {
     const mine = decks.filter((d) => d.category === key);

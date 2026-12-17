@@ -255,7 +255,9 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
             <span className={`inline-block text-[11px] px-1.5 py-0.5 rounded border ${TREND[d.trend.status].cls}`}
               title={`Per reviewed game: ${d.trend.recentRate} in the last 90 days vs ${d.trend.earlierRate} in the year before`}>{TREND[d.trend.status].text}</span>
           )}
-          <p className="text-xs text-zinc-400 line-clamp-3">{d.blurb}</p>
+          {d.opening
+            ? <p className="text-xs text-zinc-300">{d.opening.games.toLocaleString()} games · {d.opening.score}% score</p>
+            : <p className="text-xs text-zinc-400 line-clamp-3">{d.blurb}</p>}
         </div>
       </div>
       <div className="space-y-1" title="Return on investment: points lost in your games, recent ones counting more, less once mastered">
@@ -271,7 +273,9 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
         <span>{s.positions.toLocaleString()} positions{s.due < s.positions ? ` · ${s.due.toLocaleString()} ready` : ""}</span>
         <span>{s.recent} in last 90 days</span>
         {s.lastSeen > 0 && <span>last {ago(s.lastSeen)}</span>}
-        {mastery !== null && <span className="text-emerald-300">{mastery}% solved · {s.mastered} mastered</span>}
+        {d.practice.n > 0
+          ? <span className="text-emerald-300">Drilled {d.practice.n} this month · {Math.round((d.practice.solved / d.practice.n) * 100)}% first try</span>
+          : mastery !== null && <span className="text-emerald-300">{mastery}% solved · {s.mastered} mastered</span>}
       </div>
       <div className="mt-auto flex items-center gap-2">
         <button onClick={onDrill} disabled={!s.due} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-40">{s.due ? "▶ Drill" : "All caught up"}</button>

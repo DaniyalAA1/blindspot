@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import BlindspotTrainer from "./BlindspotTrainer";
 import HistoryReview from "./HistoryReview";
 import ImprovementPlan from "./ImprovementPlan";
+import TopDrills from "./TopDrills";
 import { REFRESHED, REFRESH_STARTED } from "./RefreshBanner";
 import type { PlayerProfile } from "@/lib/types";
 import { TAG_LABEL, readNdjson } from "@/lib/ui";
@@ -123,6 +124,7 @@ export default function PlayerClient({ username }: { username: string }) {
       </header>
       {status && <p className="text-sm text-zinc-400">{status}</p>}
 
+      {profile && profile.reviewedGames > 0 && <TopDrills username={username} version={version} />}
       {profile && profile.games > 0 && <ImprovementPlan username={username} version={version} />}
 
       {profile && profile.reviewedGames > 0 && <div id="trainer"><BlindspotTrainer username={username} version={version} /></div>}
