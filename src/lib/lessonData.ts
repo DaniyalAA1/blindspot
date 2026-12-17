@@ -5,12 +5,12 @@ import { findChances } from "./chances";
 import { CONCEPTS, primaryConcept, type Concept, type ConceptKey } from "./concepts";
 import { Chess } from "chess.js";
 import { conceptFacts, hangingPieces, moveFacts, moveIdea, NAME, type ConceptFact } from "./facts";
-import { rankLessons, type LessonMoment, type LessonRank } from "./lessons";
+import { fitHalfLife, rankLessons, type HalfLifeFit, type LessonMoment, type LessonRank } from "./lessons";
 import { loadMoments, type MomentPuzzle } from "./moments";
 import { parseTimeControl } from "./pgn";
 import { BACKFILL_DEPTH } from "./backfillPlan";
 import { confirming } from "./confirmExamples";
-import { loadReviewDigests } from "./reviewIndex";
+import { loadReviewDigests, reviewGeneration } from "./reviewIndex";
 import { listAnalyzedIds, loadAnalysis, loadGame, loadGameMap } from "./store";
 import { dueOrder, type TrainItem } from "./training";
 
@@ -50,6 +50,7 @@ export interface LessonsPayload {
   mistakes: number; // reviewed mistakes considered
   lessons: LessonView[];
   confirming: number; // example games being re-reviewed at full depth right now
+  halfLife: { days: number | null; fitted: boolean; checks: number; gain: number; tied: boolean }; // null days = no decay
 }
 
 const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
@@ -154,6 +155,22 @@ async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKe
   };
 }
 
+// The fit backtests a year of history: redo it only when the reviews change.
+const FIT_VERSION = 2; // bump when HalfLifeFit changes shape: the cache outlives dev hot reloads
+const fitCache: Map<string, { gen: number; v: number; fit: HalfLifeFit }> =
+  ((globalThis as { __blindspotHalfLife?: Map<string, { gen: number; v: number; fit: HalfLifeFit }> }).__blindspotHalfLife ??= new Map());
+
+function cachedFit(username: string, lm: LessonMoment[], reviewed: { endTime: number }[]): HalfLifeFit {
+  const k = username.toLowerCase();
+  const gen = reviewGeneration(username);
+  const hit = fitCache.get(k);
+  // While the history review runs the generation moves every few seconds; refit at most every 25 games.
+  if (hit && hit.v === FIT_VERSION && (hit.gen === gen || (gen - hit.gen < 25 && hit.fit.checks > 0))) return hit.fit;
+  const fit = fitHalfLife(lm, reviewed);
+  fitCache.set(k, { gen, v: FIT_VERSION, fit });
+  return fit;
+}
+
 export async function buildLessons(username: string, max = 6): Promise<LessonsPayload> {
   const [moments, ids, digests] = await Promise.all([loadMoments(username), listAnalyzedIds(username), loadReviewDigests(username)]);
   const byId = await loadGameMap(username);
@@ -176,7 +193,8 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
     });
   }
 
-  const ranks = rankLessons(lm, reviewed, { max });
+  const fit = cachedFit(username, lm, reviewed);
+  const ranks = rankLessons(lm, reviewed, { max, halfLife: fit.days });
   const u = encodeURIComponent(username);
   const lessons = await Promise.all(ranks.map(async (r): Promise<LessonView> => {
     const view = (k: string, era: "now" | "then") => {
@@ -205,7 +223,10 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
     const { examples: _examples, practice: _practice, then: _then, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
     return { ...rest, info: CONCEPTS[r.concept], exampleViews, items: dueOrder(items).slice(0, 8), total: items.length };
   }));
-  return { reviewedGames: reviewed.length, mistakes: lm.length, lessons, confirming: confirming(username) };
+  return {
+    reviewedGames: reviewed.length, mistakes: lm.length, lessons, confirming: confirming(username),
+    halfLife: { days: Number.isFinite(fit.days) ? fit.days : null, fitted: fit.fitted, checks: fit.checks, gain: fit.gain, tied: fit.tied },
+  };
 }
 
 /** Games behind lesson examples that only have a quick review. */

@@ -185,8 +185,8 @@
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
      and they get recomputed later). Serialize those writes.
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
-2. **After the whole-history review finishes**: look at the lessons on all ~5,900 games (the half-life of 182 days
-   is a guess; check it against the progress page).
+2. **After the whole-history review finishes**: the half-life refits itself; glance at the lessons on all ~5,900
+   games.
 3. **Ask the coach, next:** follow-up questions are not cached (only first questions); a chat history per
    position could be kept.
 4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.

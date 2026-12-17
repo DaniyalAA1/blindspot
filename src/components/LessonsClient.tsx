@@ -16,6 +16,14 @@ type Step = "idea" | "examples" | "test";
 
 const classOf = (winLoss: number): Classification => (winLoss >= 15 ? "blunder" : winLoss >= 10 ? "mistake" : "inaccuracy");
 const date = (s: number) => new Date(s * 1000).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+function halfLifeText(h: LessonsPayload["halfLife"]) {
+  const span = h.days === null ? null : h.days < 75 ? `${Math.round(h.days / 7)} weeks` : h.days < 330 ? `${Math.round(h.days / 30.4)} months` : h.days < 500 ? "year" : `${Math.round(h.days / 365)} years`;
+  const rule = span === null ? "Every game counts the same" : `A mistake counts half as much for every ${span} since you made it`;
+  if (!h.fitted) return `${rule}, so habits you've fixed sink. (Not enough history yet to fit this to your games.)`;
+  if (h.tied) return `${rule}. Tested on ${h.checks} months of your history, your habits have been steady: longer memories predicted your next 90 days only about as well, so the shorter one is used and improvements show up sooner.`;
+  return `${rule}: that's the weighting that best predicted your next 90 days, tested on ${h.checks} months of your history${h.gain > 0 ? ` (${h.gain}% better than counting every game the same)` : ""}.`;
+}
+
 function ago(s: number, now: number) {
   const days = Math.floor((now - s * 1000) / 86_400_000);
   if (days < 1) return "today";
@@ -91,8 +99,10 @@ function Overview({ username, data, onOpen, now }: { username: string; data: Les
           <h1 className="text-3xl font-extrabold mt-1">Your lessons</h1>
           <p className="cc-muted mt-1">
             Built from {data.mistakes} mistakes in your {data.reviewedGames} reviewed games, grouped by the idea behind them and
-            ranked by how many points each one costs you now: a mistake counts half as much for every six months since you made
-            it, so habits you&apos;ve already fixed sink. Start at the top: that&apos;s where a fix is worth the most.
+            ranked by how many points each one costs you now. Start at the top: that&apos;s where a fix is worth the most.
+          </p>
+          <p className="text-xs cc-muted mt-2" title="For each month of the past year, Blindspot predicted your next 90 days from the games before it, with different weightings, and kept the one that predicted best (the shortest one within 2% of the best, so improvements show up sooner).">
+            {halfLifeText(data.halfLife)}
           </p>
           {data.confirming > 0 && (
             <p className="text-xs cc-muted mt-2 animate-pulse">

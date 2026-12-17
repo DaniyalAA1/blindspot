@@ -87,3 +87,25 @@ test("then vs now: one example from over a year ago, board-specific and full-dep
   const [none] = rankLessons([m("center", 10, 10), m("center", 10, 20), m("center", 10, 30)], [], { now: NOW });
   assert.equal(none.then, null);
 });
+
+test("half-life fit: a habit that changed is predicted best by a short memory; too little history uses the default", async () => {
+  const { fitHalfLife, HALF_LIFE } = await import("../src/lib/lessons");
+  const reviewed: { endTime: number }[] = [];
+  const ms: Pick<LessonMoment, "endTime" | "winLoss" | "concept">[] = [];
+  for (let d = 0; d < 900; d += 2) {
+    reviewed.push({ endTime: daysAgo(d) });
+    ms.push({ endTime: daysAgo(d), winLoss: 10, concept: "trades" }); // steady
+    // Loose pieces: every game until ~8 months ago, then the player fixed it.
+    if (d > 240) ms.push({ endTime: daysAgo(d), winLoss: 30, concept: "loose-pieces" });
+  }
+  const fit = fitHalfLife(ms, reviewed, { now: NOW });
+  assert.ok(fit.fitted && fit.checks >= 3);
+  assert.ok(fit.days <= 91, `expected a short half-life, got ${fit.days}`);
+  assert.ok(fit.gain > 50, "much better than counting every game the same");
+
+  const steady = fitHalfLife(ms.filter((m) => m.concept === "trades"), reviewed, { now: NOW });
+  assert.equal(steady.days, 30, "nothing changed: every weighting ties, so the shortest is kept");
+
+  const short = fitHalfLife(ms.slice(0, 20), reviewed.slice(0, 20), { now: NOW });
+  assert.deepEqual([short.fitted, short.days], [false, HALF_LIFE]);
+});
