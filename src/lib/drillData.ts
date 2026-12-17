@@ -1,0 +1,231 @@
+// Builds the player's drill decks from everything they've analyzed (server only). Stockfish decided every
+// best move; facts.ts names the motif or idea; drills.ts ranks the decks.
+import { CONCEPTS, primaryConcept, type ConceptKey } from "./concepts";
+import { CATEGORIES, deckOrder, endgameKind, mixDecks, rankDecks, type Deck, type DeckInput, type DrillCard, type DrillCategory } from "./drills";
+import { tacticMotif, type MotifKind } from "./facts";
+import { factsFor } from "./lessonData";
+import { loadMoments, type MomentPuzzle } from "./moments";
+import { openingFamily } from "./pgn";
+import { getProfile } from "./profile";
+import { siteOf } from "./players";
+import { attachLearnability, trainingPools } from "./trainPools";
+import type { TrainItem } from "./training";
+
+const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
+const sideName = (c: "w" | "b") => (c === "w" ? "White" : "Black");
+
+const MOTIFS: Record<MotifKind, { title: string; icon: string; blurb: string; hint: string }> = {
+  mate: { title: "Missed mates", icon: "♚", blurb: "Checkmates that were on the board", hint: "There is a forced win of the king. Look at every check first." },
+  fork: { title: "Missed forks", icon: "🍴", blurb: "One move that attacked two things at once", hint: "Find a square where one piece hits two targets." },
+  discovered: { title: "Discovered attacks", icon: "🔦", blurb: "Moving one piece to unleash another behind it", hint: "Which of your pieces is blocking another one's line?" },
+  pin: { title: "Missed pins", icon: "📌", blurb: "Pinning a piece to something more valuable", hint: "Line a bishop, rook or queen up with two of their pieces." },
+  skewer: { title: "Missed skewers", icon: "🍢", blurb: "Attacking a big piece so the one behind it falls", hint: "Attack the valuable piece in front; take what's behind it." },
+  "free-piece": { title: "Free material left on the board", icon: "🎁", blurb: "Undefended or under-protected pieces you didn't take", hint: "Count attackers and defenders of every enemy piece. Is one simply hanging?" },
+  check: { title: "Checks that win", icon: "✚", blurb: "A check that forced a winning sequence", hint: "Look at every check, even the ones that look silly." },
+};
+
+const DEFENSE: ConceptKey[] = ["loose-pieces", "ignored-threat", "blunder-check"];
+const POSITIONAL: ConceptKey[] = ["king-center", "early-queen", "same-piece-twice", "blocked-bishop", "knight-rim", "king-shelter", "development", "trades", "piece-activity", "pawn-moves", "center", "color-complex"];
+const CONCEPT_CATEGORY = (k: ConceptKey): DrillCategory | null =>
+  DEFENSE.includes(k) ? "defense" : POSITIONAL.includes(k) ? "positional" : k === "what-changed" ? "tactics" : null;
+
+const ENDGAMES: Record<ReturnType<typeof endgameKind>, { title: string; icon: string; hint: string }> = {
+  pawn: { title: "King and pawn endings", icon: "♙", hint: "Count squares and tempi: opposition, the square of the pawn, an active king." },
+  rook: { title: "Rook endings", icon: "♜", hint: "Active rook, rook behind passed pawns, cut the king off." },
+  minor: { title: "Bishop and knight endings", icon: "♝", hint: "King to the centre, pawns on the right colour, make a passed pawn." },
+  queen: { title: "Queen endings", icon: "♛", hint: "Checks and king safety first; watch for perpetual." },
+  mixed: { title: "Endings with several pieces", icon: "♔", hint: "Activate the king, push passed pawns, trade pieces when ahead." },
+};
+
+/** Pieces on the board other than kings and pawns: "endgame" drills want real endings. */
+const endgamePieces = (fen: string) => [...fen.split(" ")[0]].filter((c) => "qrbnQRBN".includes(c)).length;
+
+// The motif of Stockfish's move only depends on the position and the move: cache it across requests.
+const motifCache: Map<string, MotifKind | null> =
+  ((globalThis as { __blindspotMotifs?: Map<string, MotifKind | null> }).__blindspotMotifs ??= new Map());
+function motifOf(m: MomentPuzzle): MotifKind | null {
+  if (!m.bestUci) return null;
+  const k = `${m.fen}|${m.bestUci}`;
+  if (!motifCache.has(k)) {
+    let v: MotifKind | null = null;
+    try { v = tacticMotif(m.fen, m.bestUci)?.kind ?? null; } catch { v = null; }
+    // A forced mate Stockfish found further down the line is still a missed mate.
+    if (v !== "mate" && m.tags.includes("missed-mate")) v = "mate";
+    motifCache.set(k, v);
+  }
+  return motifCache.get(k)!;
+}
+
+function momentItem(username: string, m: MomentPuzzle, label: string, hint: string): TrainItem {
+  const u = encodeURIComponent(username);
+  return {
+    id: `m:${m.gameId}:${m.ply}`,
+    puzzleKey: `${m.gameId}:${m.ply}`,
+    source: "blindspot",
+    fen: m.fen,
+    color: m.color,
+    title: `${label} · vs ${m.opponent}`,
+    context: `In the game you played ${num(m.moveNumber, m.color, m.san)} and gave up ${m.winLoss}% win chance. ${hint}`,
+    cost: m.winLoss,
+    timeLimit: null,
+    gameHref: `/review/${u}/${m.gameId}?ply=${m.ply}`,
+    puzzle: m.puzzle,
+    goodUcis: m.bestUci ? [m.bestUci] : [],
+    learnable: null,
+    playedUci: m.uci,
+  };
+}
+
+/** Every deck the player's data supports, before ranking. */
+export async function deckInputs(username: string): Promise<DeckInput[]> {
+  const u = encodeURIComponent(username);
+  const [moments, pools] = await Promise.all([loadMoments(username), trainingPools(username)]);
+  const usable = moments.filter((m) => m.winLoss >= 7 && m.bestUci);
+  const decks = new Map<string, DeckInput>();
+  const add = (d: Omit<DeckInput, "cards">, card: DrillCard) => {
+    const deck = decks.get(d.id) ?? decks.set(d.id, { ...d, cards: [] }).get(d.id)!;
+    deck.cards.push(card);
+  };
+
+  for (const m of usable) {
+    // Tactics: Stockfish's move was a tactic the player didn't play.
+    const motif = motifOf(m);
+    if (motif && m.winLoss >= 10) {
+      const t = MOTIFS[motif];
+      add({ id: `tac:${motif}`, category: "tactics", title: t.title, icon: t.icon, blurb: t.blurb, hint: t.hint, href: `/lessons/${u}` },
+        { item: momentItem(username, m, t.title, t.hint), endTime: m.endTime });
+    }
+
+    const concept = primaryConcept(m.tags, factsFor(m).map((c) => c.id));
+    const category = concept ? CONCEPT_CATEGORY(concept) : null;
+    if (concept && category) {
+      // A missed fork filed under "punish the mistake" is already in its motif deck.
+      if (!(motif && concept === "what-changed")) {
+        const c = CONCEPTS[concept];
+        const hint = c.ask[0];
+        add({ id: `con:${concept}`, category, title: c.title, icon: c.icon, blurb: c.principle, hint, href: `/lessons/${u}` },
+          { item: momentItem(username, m, c.title, hint), endTime: m.endTime });
+      }
+    }
+    if (concept === "clock") {
+      const c = CONCEPTS.clock;
+      add({ id: "clk:pressure", category: "clock", title: "Moves under time pressure", icon: "⌛", blurb: "Mistakes made short of time or after rushing", hint: c.ask[0], href: `/clock/${u}` },
+        { item: momentItem(username, m, "Under time pressure", c.ask[0]), endTime: m.endTime });
+    }
+
+    // Openings: early mistakes, grouped by the opening and the colour they had.
+    const family = openingFamily(m.opening);
+    if ((m.phase === "opening" || m.moveNumber <= 12) && family !== "Unknown opening") {
+      const hint = "Early in your opening: develop, fight for the centre, and check what their last move threatens.";
+      add({ id: `op:${m.color}:${family}`, category: "openings", title: `${family} as ${sideName(m.color)}`, icon: m.color === "w" ? "♘" : "♞",
+        blurb: `Early mistakes and habits in your ${family} games`, hint, href: `/openings/${u}?color=${m.color}&opening=${encodeURIComponent(family)}` },
+      { item: momentItem(username, m, family, hint), endTime: m.endTime });
+    }
+
+    if (m.phase === "endgame" && endgamePieces(m.fen) <= 6) {
+      const kind = endgameKind(m.fen);
+      const e = ENDGAMES[kind];
+      add({ id: `end:${kind}`, category: "endgame", title: e.title, icon: e.icon, blurb: `Mistakes in ${e.title.toLowerCase()} you reached`, hint: e.hint },
+        { item: momentItem(username, m, e.title, e.hint), endTime: m.endTime });
+    }
+  }
+
+  // Opening habits from the opening lab join their opening's deck. A habit still played this month counts
+  // as current; one the player stopped playing is treated as a year old.
+  const nowSec = Date.now() / 1000;
+  for (const item of pools.opening) {
+    const q = new URLSearchParams((item.gameHref ?? "").split("?")[1] ?? "");
+    const col = q.get("color") === "b" ? "b" : "w";
+    const fam = q.get("opening");
+    if (!fam) continue;
+    add({ id: `op:${col}:${fam}`, category: "openings", title: `${fam} as ${sideName(col)}`, icon: col === "w" ? "♘" : "♞",
+      blurb: `Early mistakes and habits in your ${fam} games`, hint: "Your usual move here costs you. What does Stockfish prefer?", href: item.gameHref ?? undefined },
+    { item, endTime: nowSec - (item.puzzle?.streak ? 180 : 30) * 86_400 });
+  }
+
+  const clockAge = (it: TrainItem) => nowSec - 60 * 86_400 * (it.puzzle?.streak ? 2 : 1); // clock report covers recent games
+  for (const item of pools.clock) {
+    add({ id: "clk:fast", category: "clock", title: "Spot it fast", icon: "⚡", blurb: "Strong moves you thought about for a long time and still missed", hint: "Beat your old think time: checks, captures, threats first.", href: `/clock/${u}` },
+      { item, endTime: clockAge(item) });
+  }
+  for (const item of pools.quiet) {
+    add({ id: "pos:plan", category: "positional", title: "Pick a plan", icon: "🧭", blurb: "Quiet positions where you spent long and chose a weaker plan", hint: "No tactics here: which move improves your worst piece or fixes a weakness?", href: `/clock/${u}` },
+      { item, endTime: clockAge(item) });
+  }
+  return [...decks.values()];
+}
+
+export interface DrillsOverview {
+  decks: Deck[];
+  categories: { key: DrillCategory; title: string; icon: string; blurb: string; score: number; decks: number }[];
+  totals: { positions: number; due: number; mastered: number };
+}
+
+export async function drillsOverview(username: string): Promise<DrillsOverview> {
+  const inputs = await deckInputs(username);
+  const decks = rankDecks(inputs);
+  const categories = (Object.keys(CATEGORIES) as DrillCategory[]).map((key) => {
+    const mine = decks.filter((d) => d.category === key);
+    return { key, ...CATEGORIES[key], score: Math.round(mine.reduce((a, d) => a + d.score, 0) * 100) / 100, decks: mine.length };
+  }).sort((a, b) => b.score - a.score);
+  return {
+    decks,
+    categories,
+    totals: {
+      positions: new Set(inputs.filter((d) => decks.some((x) => x.id === d.id)).flatMap((d) => d.cards.map((c) => c.item.id))).size,
+      due: decks.reduce((a, d) => a + d.stats.due, 0),
+      mastered: decks.reduce((a, d) => a + d.stats.mastered, 0),
+    },
+  };
+}
+
+export interface DrillSession {
+  title: string;
+  items: (TrainItem & { deck: string; hint: string })[];
+  decks: { id: string; title: string; icon: string }[];
+  level: { model: number; lichess: number; site: "chesscom" | "lichess" } | null;
+}
+
+/**
+ * A drill session: one deck ("tac:fork"), one category ("cat:tactics": its top decks mixed), or "top":
+ * the player's three highest-ROI decks across all categories, mixed.
+ */
+export async function drillSession(username: string, which: string, size = 10): Promise<DrillSession | null> {
+  const inputs = await deckInputs(username);
+  const ranked = rankDecks(inputs);
+  const byId = new Map(inputs.map((d) => [d.id, d]));
+  let pick: Deck[];
+  let title: string;
+  if (which === "top") {
+    pick = ranked.slice(0, 3);
+    title = "Your top 3 weaknesses";
+  } else if (which.startsWith("cat:")) {
+    const cat = which.slice(4) as DrillCategory;
+    if (!CATEGORIES[cat]) return null;
+    pick = ranked.filter((d) => d.category === cat).slice(0, 3);
+    title = CATEGORIES[cat].title;
+  } else {
+    const one = ranked.find((d) => d.id === which);
+    if (!one) return null;
+    pick = [one];
+    title = one.title;
+  }
+  // Each deck's drill order; Maia ranks new positions learnable-first within the first few of each.
+  const profile = await getProfile(username);
+  const ordered = pick.map((d) => ({ deck: d, items: deckOrder(byId.get(d.id)!.cards).slice(0, size * 2) }));
+  const model = await attachLearnability(username, profile.lichessLevel, { blindspot: ordered.flatMap((o) => o.items), opening: [], clock: [], quiet: [] });
+  if (model) {
+    for (const o of ordered) {
+      const cards = byId.get(o.deck.id)!.cards.filter((c) => o.items.includes(c.item));
+      o.items = deckOrder(cards).slice(0, size);
+    }
+  }
+  const mixed = mixDecks(ordered.map((o) => ({ id: o.deck.id, score: o.deck.score, items: o.items })), size);
+  const hint = new Map(pick.map((d) => [d.id, d.hint]));
+  return {
+    title,
+    items: mixed.map(({ deck, item }) => ({ ...item, deck, hint: hint.get(deck) ?? "" })),
+    decks: pick.map((d) => ({ id: d.id, title: d.title, icon: d.icon })),
+    level: model ? { model, lichess: profile.lichessLevel, site: siteOf(username) } : null,
+  };
+}

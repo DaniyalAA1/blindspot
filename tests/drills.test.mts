@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { deckOrder, deckScore, deckStats, endgameKind, mixDecks, rankDecks, type DeckInput, type DrillCard } from "../src/lib/drills";
+import type { TrainItem } from "../src/lib/training";
+
+const NOW = Date.UTC(2026, 11, 17);
+const DAY = 86_400;
+const nowSec = NOW / 1000;
+
+function card(id: string, cost: number, daysAgo: number, puzzle: TrainItem["puzzle"] = null): DrillCard {
+  return {
+    endTime: nowSec - daysAgo * DAY,
+    item: { id, puzzleKey: id, source: "blindspot", fen: "8/8/8/8/8/8/8/K6k w - - 0 1", color: "w", title: id, context: "", cost, timeLimit: null, gameHref: null, puzzle, goodUcis: [], learnable: null },
+  };
+}
+const deck = (id: string, cards: DrillCard[], category: DeckInput["category"] = "tactics"): DeckInput =>
+  ({ id, category, title: id, icon: "", blurb: "", hint: "", cards });
+
+test("deck stats: points, recency-weighted stake, due, mastery", () => {
+  const solvedTwice = { attempts: 2, solved: 2, streak: 2, lastSeen: NOW, due: NOW + 7 * DAY * 1000 };
+  const missed = { attempts: 1, solved: 0, streak: 0, lastSeen: NOW, due: NOW - 1 };
+  const s = deckStats([card("a", 20, 0), card("b", 20, 182, solvedTwice), card("c", 10, 30, missed)], NOW, 182);
+  assert.equal(s.positions, 3);
+  assert.equal(s.points, 0.5);
+  assert.ok(Math.abs(s.stake - (0.2 + 0.1 + 0.1 * 0.5 ** (30 / 182))) < 1e-9);
+  assert.equal(s.due, 2); // "a" is new, "c" is due; "b" is scheduled later
+  assert.equal(s.fresh, 1);
+  assert.equal(s.mastered, 1);
+  assert.equal(s.recent, 2);
+});
+
+test("deck score: mastery and nothing-due lower it, but never to zero", () => {
+  const base = deckStats([card("a", 30, 0), card("b", 30, 0)], NOW);
+  const later = { attempts: 3, solved: 3, streak: 3, lastSeen: NOW, due: NOW + 1e9 };
+  const done = deckStats([card("a", 30, 0, later), card("b", 30, 0, later)], NOW);
+  assert.ok(deckScore(base) > deckScore(done));
+  assert.ok(deckScore(done) > 0);
+});
+
+test("rankDecks: recent costly deck beats a bigger old one; tiny decks are dropped", () => {
+  const recent = deck("recent", [card("a", 30, 5), card("b", 30, 10), card("c", 30, 20)]);
+  const old = deck("old", [card("d", 30, 900), card("e", 30, 900), card("f", 30, 900), card("g", 30, 900)]);
+  const tiny = deck("tiny", [card("h", 90, 0), card("i", 90, 0)]);
+  const ranked = rankDecks([old, recent, tiny], { now: NOW, halfLife: 182 });
+  assert.deepEqual(ranked.map((d) => d.id), ["recent", "old"]);
+  assert.ok(ranked[0].preview);
+});
+
+test("deckOrder: missed-and-due first, then new by recency x cost; scheduled ones left out", () => {
+  const missed = { attempts: 1, solved: 0, streak: 0, lastSeen: NOW, due: NOW - 1 };
+  const later = { attempts: 1, solved: 1, streak: 1, lastSeen: NOW, due: NOW + 1e9 };
+  const order = deckOrder([card("oldBig", 40, 730), card("newSmall", 15, 1), card("miss", 5, 300, missed), card("later", 90, 0, later)], NOW, 182);
+  assert.deepEqual(order.map((i) => i.id), ["miss", "newSmall", "oldBig"]);
+  assert.equal(order[1].cost, 15, "original items are returned, not the scaled copies");
+});
+
+test("mixDecks: shares slots by score, no duplicates, interleaved", () => {
+  const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => card(`${p}${i}`, 10, 0).item);
+  const shared = card("shared", 10, 0).item;
+  const out = mixDecks([
+    { id: "A", score: 3, items: [shared, ...items("a", 10)] },
+    { id: "B", score: 1, items: [shared, ...items("b", 10)] },
+  ], 8);
+  assert.equal(out.length, 8);
+  assert.equal(new Set(out.map((o) => o.item.id)).size, 8);
+  assert.equal(out.filter((o) => o.deck === "A").length, 6);
+  assert.ok(out.findIndex((o) => o.deck === "B") < 4, "B is spread through the session, not left at the end");
+});
+
+test("endgameKind", () => {
+  assert.equal(endgameKind("8/5k2/8/8/8/8/4PK2/8 w - - 0 1"), "pawn");
+  assert.equal(endgameKind("8/5k2/8/8/8/8/r3PK2/R7 w - - 0 1"), "rook");
+  assert.equal(endgameKind("8/5k2/8/2n5/8/8/4PK2/2B5 w - - 0 1"), "minor");
+  assert.equal(endgameKind("8/5k2/8/2q5/8/8/4PK2/2Q5 w - - 0 1"), "queen");
+  assert.equal(endgameKind("8/5k2/8/2n5/8/8/r3PK2/2R5 w - - 0 1"), "mixed");
+});

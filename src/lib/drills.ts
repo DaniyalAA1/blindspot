@@ -1,0 +1,153 @@
+// Targeted drills (pure): the player's trainable positions, grouped into decks by what they train
+// (an opening they play, a tactic motif they miss, a positional idea, an endgame type, the clock), and
+// ranked by return on investment: how many points the deck's mistakes cost, recent games counting more,
+// discounted by how much of the deck the player has already mastered.
+import { recencyWeight, HALF_LIFE, RECENT } from "./lessons";
+import { dueOrder, type TrainItem } from "./training";
+
+export type DrillCategory = "openings" | "tactics" | "defense" | "positional" | "endgame" | "clock";
+export const CATEGORY_ORDER: DrillCategory[] = ["openings", "tactics", "defense", "positional", "endgame", "clock"];
+
+export const CATEGORIES: Record<DrillCategory, { title: string; icon: string; blurb: string }> = {
+  openings: { title: "Your openings", icon: "📖", blurb: "Habits and early mistakes in the openings you play most" },
+  tactics: { title: "Tactics you miss", icon: "⚔", blurb: "Winning shots that were on the board, grouped by motif" },
+  defense: { title: "Threats and blunders", icon: "🛡", blurb: "Pieces left loose and opponent threats you didn't see" },
+  positional: { title: "Positional ideas", icon: "♟", blurb: "Plans, pawn moves and piece placement where you go wrong" },
+  endgame: { title: "Endgames", icon: "🏁", blurb: "Technique in the endings you actually reach" },
+  clock: { title: "Speed and the clock", icon: "⏱", blurb: "Strong moves you were too slow to find, and moves under time pressure" },
+};
+
+/** One trainable position in a deck, with when it happened (for recency weighting). */
+export interface DrillCard { item: TrainItem; endTime: number } // unix seconds
+
+export interface DeckInput {
+  id: string; // stable: "op:w:Vienna Game", "tac:fork", ...
+  category: DrillCategory;
+  title: string;
+  icon: string;
+  blurb: string; // what it trains, one sentence
+  hint: string; // what to look for, shown while drilling
+  href?: string; // where to read more (lesson, opening lab, clock lab)
+  cards: DrillCard[];
+}
+
+export interface DeckStats {
+  positions: number;
+  due: number; // ready now: missed and due, or never tried
+  fresh: number; // never tried
+  mastered: number; // solved twice or more in a row
+  tried: number;
+  solved: number; // last try solved
+  points: number; // expected points lost in games (sum of win% / 100)
+  stake: number; // the same, each mistake halved per half-life of age
+  recent: number; // positions from the last 90 days
+  lastSeen: number; // unix seconds
+  masteredShare: number; // 0..1
+}
+
+export interface Deck extends Omit<DeckInput, "cards"> { stats: DeckStats; score: number; preview: { fen: string; color: "w" | "b" } | null }
+
+const DAY = 86_400;
+
+export function deckStats(cards: DrillCard[], now = Date.now(), halfLife = HALF_LIFE): DeckStats {
+  const nowSec = now / 1000;
+  const tried = cards.filter((c) => c.item.puzzle);
+  const mastered = tried.filter((c) => c.item.puzzle!.streak >= 2).length;
+  return {
+    positions: cards.length,
+    due: cards.filter((c) => !c.item.puzzle || c.item.puzzle.due <= now).length,
+    fresh: cards.length - tried.length,
+    mastered,
+    tried: tried.length,
+    solved: tried.filter((c) => c.item.puzzle!.streak > 0).length,
+    points: Math.round(cards.reduce((a, c) => a + c.item.cost, 0)) / 100,
+    stake: cards.reduce((a, c) => a + c.item.cost * recencyWeight(c.endTime, nowSec, halfLife), 0) / 100,
+    recent: cards.filter((c) => c.endTime >= nowSec - RECENT * DAY).length,
+    lastSeen: cards.reduce((a, c) => Math.max(a, c.endTime), 0),
+    masteredShare: cards.length ? mastered / cards.length : 0,
+  };
+}
+
+/**
+ * ROI: points at stake (recent mistakes count more), scaled down by how much is already mastered
+ * (a mastered deck still keeps 30%: the habit can come back in games), and slightly by how few
+ * positions are ready now (nothing due = nothing to gain today).
+ */
+export function deckScore(s: DeckStats): number {
+  if (!s.positions) return 0;
+  const readyShare = s.due / s.positions;
+  return s.stake * (1 - 0.7 * s.masteredShare) * (0.6 + 0.4 * readyShare);
+}
+
+export function rankDecks(inputs: DeckInput[], opts: { now?: number; halfLife?: number; minPositions?: number } = {}): Deck[] {
+  const now = opts.now ?? Date.now();
+  const min = opts.minPositions ?? 3;
+  return inputs
+    .filter((d) => d.cards.length >= min)
+    .map(({ cards, ...rest }) => {
+      const stats = deckStats(cards, now, opts.halfLife);
+      const first = deckOrder(cards, now, opts.halfLife)[0];
+      return { ...rest, stats, score: Math.round(deckScore(stats) * 100) / 100, preview: first ? { fen: first.fen, color: first.color } : null };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/**
+ * The order to drill a deck in: missed-and-due first, then new positions (recent and costly first,
+ * learnable-first when Maia knows), then due reviews. Positions not due are left out.
+ */
+export function deckOrder(cards: DrillCard[], now = Date.now(), halfLife = HALF_LIFE): TrainItem[] {
+  const nowSec = now / 1000;
+  const weight = new Map(cards.map((c) => [c.item, recencyWeight(c.endTime, nowSec, halfLife)]));
+  // dueOrder sorts new positions by cost (x learnability): fold recency into the cost it sees.
+  const scaled = cards.map((c) => ({ ...c.item, cost: c.item.cost * weight.get(c.item)!, orig: c.item }));
+  return dueOrder(scaled, now).map((s) => s.orig);
+}
+
+/**
+ * A mixed session from several decks: slots shared by each deck's score (at least 2 each), each deck's
+ * positions in its own drill order, interleaved so the same theme doesn't come twice in a row when avoidable.
+ */
+export function mixDecks(decks: { id: string; score: number; items: TrainItem[] }[], size = 12): { deck: string; item: TrainItem }[] {
+  const live = decks.filter((d) => d.items.length && d.score > 0);
+  if (!live.length) return [];
+  const total = live.reduce((a, d) => a + d.score, 0);
+  const quota = new Map(live.map((d) => [d.id, Math.min(d.items.length, Math.max(2, Math.round((size * d.score) / total)))]));
+  let used = [...quota.values()].reduce((a, b) => a + b, 0);
+  while (used > size) {
+    const [id] = [...quota.entries()].sort((a, b) => b[1] - a[1])[0];
+    quota.set(id, quota.get(id)! - 1);
+    used--;
+  }
+  for (const d of live) {
+    const extra = Math.min(size - used, d.items.length - quota.get(d.id)!);
+    if (extra > 0) { quota.set(d.id, quota.get(d.id)! + extra); used += extra; }
+  }
+  const seen = new Set<string>();
+  const placed: { deck: string; item: TrainItem; at: number }[] = [];
+  live.forEach((d, k) => {
+    const q = quota.get(d.id)!;
+    let i = 0;
+    for (const item of d.items) {
+      if (i >= q) break;
+      if (seen.has(item.id)) continue; // a position can sit in two decks (an opening and a motif)
+      seen.add(item.id);
+      placed.push({ deck: d.id, item, at: (i + 0.5) / q + k * 1e-3 });
+      i++;
+    }
+  });
+  return placed.sort((a, b) => a.at - b.at).map(({ deck, item }) => ({ deck, item }));
+}
+
+/** Endgame type from the pieces left (kings and pawns aside). */
+export function endgameKind(fen: string): "pawn" | "rook" | "minor" | "queen" | "mixed" {
+  const board = fen.split(" ")[0].toLowerCase();
+  const n = (ch: string) => [...board].filter((c) => c === ch).length;
+  const q = n("q"), r = n("r"), minor = n("b") + n("n");
+  if (!q && !r && !minor) return "pawn";
+  if (q && !r && !minor) return "queen";
+  if (r && !q && !minor) return "rook";
+  if (minor && !q && !r) return "minor";
+  return "mixed";
+}
+

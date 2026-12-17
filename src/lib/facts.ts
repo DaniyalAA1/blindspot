@@ -874,3 +874,62 @@ export function conceptFacts(fen: string, playedUci: string, bestUci: string | n
   }
   return out;
 }
+
+// --------------------------------------------------------------------------
+// Tactic motifs: what kind of tactic a (usually Stockfish's) move is, read off the board. Used to file
+// missed tactics into drill decks ("missed forks", "missed pins"...). The first motif that applies wins.
+
+export type MotifKind = "mate" | "fork" | "discovered" | "pin" | "skewer" | "free-piece" | "check";
+export interface Motif { kind: MotifKind; text: string; squares: string[] }
+
+export function tacticMotif(fen: string, uci: string): Motif | null {
+  const before = new Chess(fen);
+  const me = before.turn() as Color;
+  const them = other(me);
+  const after = new Chess(fen);
+  let mv;
+  try {
+    mv = after.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  } catch {
+    return null;
+  }
+  const piece = NAME[mv.piece];
+  if (mv.san.includes("#")) return { kind: "mate", text: `${mv.san} is checkmate`, squares: [mv.to] };
+
+  const tactics = findTactics(after, mv.san, mv.to as Square).filter((t) => t.by === me);
+  const fork = tactics.find((t) => t.kind === "fork");
+  if (fork) return { kind: "fork", text: fork.text, squares: [mv.to, ...fork.squares] };
+
+  // Discovered: the move opens a line for another piece, which now gives check or hits a valuable target.
+  const king = piecesOf(after, them).find((p) => p.piece === "k")!;
+  const checkers = after.inCheck() ? after.attackers(king.square as Square, me) : [];
+  const discChecker = checkers.find((s) => s !== mv.to);
+  if (discChecker) {
+    return { kind: "discovered", text: `moving the ${piece} uncovers a check from the ${NAME[after.get(discChecker)!.type]} on ${discChecker}`, squares: [mv.from, discChecker, king.square] };
+  }
+  const hitBefore = new Set(piecesOf(before, them).filter((p) => p.piece !== "p" && p.piece !== "k")
+    .flatMap((p) => before.attackers(p.square as Square, me).map((a) => `${a}>${p.square}`)));
+  for (const p of piecesOf(after, them)) {
+    if (p.piece === "p" || p.piece === "k") continue;
+    for (const a of after.attackers(p.square as Square, me)) {
+      if (a === mv.to || hitBefore.has(`${a}>${p.square}`)) continue;
+      const by = after.get(a)!;
+      const worth = VALUE[p.piece] > VALUE[by.type] || after.attackers(p.square as Square, them).length === 0;
+      if (RAYS[by.type] && worth && VALUE[p.piece] >= 3) {
+        return { kind: "discovered", text: `moving the ${piece} uncovers an attack by the ${NAME[by.type]} on ${a} against the ${NAME[p.piece]} on ${p.square}`, squares: [mv.from, a, p.square] };
+      }
+    }
+  }
+
+  const line = tactics.find((t) => t.kind === "pin" || t.kind === "skewer");
+  if (line) return { kind: line.kind as "pin" | "skewer", text: line.text, squares: [mv.to, ...line.squares] };
+
+  if (mv.captured) {
+    const defended = before.attackers(mv.to as Square, them).length > 0;
+    if (VALUE[mv.captured] > VALUE[mv.piece] || !defended) {
+      return { kind: "free-piece", text: `the ${NAME[mv.captured]} on ${mv.to} was ${defended ? `worth more than the ${piece} taking it` : "undefended"}`, squares: [mv.to] };
+    }
+  }
+  if (mv.san.includes("+")) return { kind: "check", text: `${mv.san} checks the king`, squares: [mv.to, king.square] };
+  return null;
+}

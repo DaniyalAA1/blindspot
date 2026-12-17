@@ -57,7 +57,7 @@ const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber
 
 /** Concept facts for a reviewed mistake, cached by position + moves (pure function of its inputs). */
 const factCache = new Map<string, ConceptFact[]>();
-function factsFor(m: Pick<MomentPuzzle, "fen" | "uci" | "bestUci">): ConceptFact[] {
+export function factsFor(m: Pick<MomentPuzzle, "fen" | "uci" | "bestUci">): ConceptFact[] {
   const k = `${m.fen}|${m.uci}|${m.bestUci}`;
   let v = factCache.get(k);
   if (!v) {

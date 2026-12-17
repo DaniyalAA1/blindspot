@@ -229,3 +229,21 @@ test("concept facts: king left in the center when castling was best", async () =
   assert.ok(conceptFacts(fen, "e1f1", "b5c6").some((c) => c.id === "king-center" && /gave up castling/.test(c.text)));
   assert.ok(!conceptFacts(fen, "a2a3", "b5c6").some((c) => c.id === "king-center"));
 });
+
+test("tacticMotif: mate, fork, discovered, pin, skewer, free piece", async () => {
+  const { tacticMotif } = await import("../src/lib/facts");
+  // Back-rank mate.
+  assert.equal(tacticMotif("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8")?.kind, "mate");
+  // Knight fork of king and rook.
+  assert.equal(tacticMotif("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7")?.kind, "fork");
+  // Discovered check: the bishop on b2 looks at g7 once the knight leaves d4.
+  assert.equal(tacticMotif("8/6k1/8/8/3N4/8/1B6/K7 w - - 0 1", "d4b5")?.kind, "discovered");
+  // Pin: bishop pins the knight to the king.
+  assert.equal(tacticMotif("4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1", "f1b5")?.kind, "pin");
+  // Skewer: rook checks the king, queen behind it.
+  assert.equal(tacticMotif("8/8/8/8/q3k3/8/8/6KR w - - 0 1", "h1h4")?.kind, "skewer");
+  // Free piece: undefended knight.
+  assert.equal(tacticMotif("4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", "d1d5")?.kind, "free-piece");
+  // A quiet move is no motif.
+  assert.equal(tacticMotif("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", "e1e2"), null);
+});
