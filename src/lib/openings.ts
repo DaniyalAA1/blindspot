@@ -389,6 +389,13 @@ export function repertoireHits(game: Pick<Game, "userColor" | "plies">, reports:
   return hits;
 }
 
+/** Leaks grouped by position: one position can hold several habits (different moves played there). */
+function leaksByPosition<L extends { key: string }>(leaks: L[]): Map<string, L[]> {
+  const m = new Map<string, L[]>();
+  for (const l of leaks) (m.get(l.key) ?? m.set(l.key, []).get(l.key)!).push(l);
+  return m;
+}
+
 export interface LeakMonth { month: string; faced: number; repeated: number } // month: "2026-07"
 
 /** For each leak (keyed by key + uci), the last `months` calendar months (UTC, oldest first) of faced / repeated counts. */
@@ -402,7 +409,7 @@ export function leakHistory(games: Game[], report: Pick<OpeningReport, "color" |
   const index = new Map(labels.map((l, i) => [l, i]));
   const out: Record<string, LeakMonth[]> = {};
   for (const l of report.leaks) out[l.key + l.uci] = labels.map((month) => ({ month, faced: 0, repeated: 0 }));
-  const byKey = new Map(report.leaks.map((l) => [l.key, l]));
+  const byKey = leaksByPosition(report.leaks);
   for (const g of games) {
     if (g.userColor !== report.color) continue;
     const t = new Date(g.endTime * 1000);
@@ -410,11 +417,11 @@ export function leakHistory(games: Game[], report: Pick<OpeningReport, "color" |
     if (i === undefined) continue;
     for (const p of g.plies.slice(0, REP_MAX_PLY)) {
       if (p.color !== report.color) continue;
-      const l = byKey.get(positionKey(p.fenBefore));
-      if (!l) continue;
-      const m = out[l.key + l.uci][i];
-      m.faced++;
-      if (p.uci === l.uci) m.repeated++;
+      for (const l of byKey.get(positionKey(p.fenBefore)) ?? []) {
+        const m = out[l.key + l.uci][i];
+        m.faced++;
+        if (p.uci === l.uci) m.repeated++;
+      }
     }
   }
   return out;
@@ -425,16 +432,16 @@ export function leakTrends(games: Game[], report: Pick<OpeningReport, "color" | 
   const since = now / 1000 - days * 86_400;
   const out = new Map<string, NonNullable<Leak["trend"]>>();
   for (const l of report.leaks) out.set(l.key + l.uci, { faced: 0, repeated: 0, days });
-  const byKey = new Map(report.leaks.map((l) => [l.key, l]));
+  const byKey = leaksByPosition(report.leaks);
   for (const g of games) {
     if (g.endTime < since || g.userColor !== report.color) continue;
     for (const p of g.plies.slice(0, REP_MAX_PLY)) {
       if (p.color !== report.color) continue;
-      const l = byKey.get(positionKey(p.fenBefore));
-      if (!l) continue;
-      const t = out.get(l.key + l.uci)!;
-      t.faced++;
-      if (p.uci === l.uci) t.repeated++;
+      for (const l of byKey.get(positionKey(p.fenBefore)) ?? []) {
+        const t = out.get(l.key + l.uci)!;
+        t.faced++;
+        if (p.uci === l.uci) t.repeated++;
+      }
     }
   }
   return out;

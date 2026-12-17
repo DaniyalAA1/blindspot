@@ -141,3 +141,19 @@ test("leak history: faced and repeated per calendar month", async () => {
   assert.deepEqual(h[11], { month: "2026-12", faced: 1, repeated: 1 });
   assert.equal(h.slice(0, 10).reduce((n, m) => n + m.faced, 0), 0, "the 2024 game is outside the window");
 });
+
+test("leak trends and history: two habits at the same position are each counted", async () => {
+  const { leakTrends, leakHistory } = await import("../src/lib/openings");
+  const afterNc6 = positionKey("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3");
+  type L = Parameters<typeof leakTrends>[1]["leaks"][number];
+  const f4 = { key: afterNc6, uci: "f2f4", practical: false } as L;
+  const bc4 = { key: afterNc6, uci: "f1c4", practical: false } as L;
+  const now = Date.UTC(2026, 11, 16);
+  const dated = games.map((g) => ({ ...g, endTime: Math.floor(now / 1000) - 86_400 }));
+  const t = leakTrends(dated, { color: "w", family: "Vienna Game", leaks: [f4, bc4] }, 30, now);
+  assert.deepEqual(t.get(afterNc6 + "f2f4"), { faced: 3, repeated: 2, days: 30 });
+  assert.deepEqual(t.get(afterNc6 + "f1c4"), { faced: 3, repeated: 1, days: 30 });
+  const h = leakHistory(dated, { color: "w", leaks: [f4, bc4] }, 12, now);
+  assert.deepEqual(h[afterNc6 + "f2f4"][11], { month: "2026-12", faced: 3, repeated: 2 });
+  assert.deepEqual(h[afterNc6 + "f1c4"][11], { month: "2026-12", faced: 3, repeated: 1 });
+});

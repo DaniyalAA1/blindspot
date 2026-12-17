@@ -8,7 +8,7 @@ import { scorePct } from "./openings";
 import type { PlayerProfile } from "./types";
 
 export interface PlanItem {
-  kind: "leak" | "opening" | "time" | "pattern" | "scan" | "clock" | "chances";
+  kind: "leak" | "opening" | "time" | "pattern" | "scan" | "clock" | "chances" | "lesson";
   title: string;
   detail: string;
   points: number; // estimated points at stake (for ranking only)
@@ -27,7 +27,10 @@ function numbered(index: number, san: string): string {
   return `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "..."}${san}`;
 }
 
-export function buildPlan(username: string, profile: PlayerProfile, reports: OpeningReport[], clock: ClockReport | null = null): PlanItem[] {
+/** The top lesson (lessonData.ts), summarized for the plan. */
+export interface PlanLesson { concept: string; title: string; principle: string; count: number; games: number; points: number; share: number }
+
+export function buildPlan(username: string, profile: PlayerProfile, reports: OpeningReport[], clock: ClockReport | null = null, lesson: PlanLesson | null = null): PlanItem[] {
   const items: PlanItem[] = [];
   const u = encodeURIComponent(username);
   const overall = scorePct({ w: profile.results.win, d: profile.results.draw, l: profile.results.loss });
@@ -112,9 +115,18 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
     });
   }
 
-  // 4. The most frequent mistake pattern in reviewed games.
+  // 4. Where reviewed mistakes concentrate: the top lesson, or (with too few to build one) the top tag.
   const tags = Object.entries(profile.mistakeTags).filter(([t]) => TAG_TEXT[t]).sort((a, b) => b[1] - a[1]);
-  if (profile.reviewedGames >= 3 && tags[0]) {
+  if (lesson) {
+    items.push({
+      kind: "lesson",
+      title: `Lesson: ${lesson.title}`,
+      detail: `${lesson.count} of your mistakes in ${lesson.games} reviewed games come down to one idea (${lesson.share}% of the win chance you lost): ${lesson.principle}`,
+      points: lesson.points,
+      href: `/lessons/${u}`,
+      cta: "Start the lesson",
+    });
+  } else if (profile.reviewedGames >= 3 && tags[0]) {
     const [t, c] = tags[0];
     items.push({
       kind: "pattern",
@@ -128,8 +140,15 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
 
   // 5. Opponent mistakes the player let go (from reviewed games).
   const ch = profile.chances;
+  const chancesIsLesson = lesson?.concept === "what-changed"; // the lesson covers it, with examples and a test
   if (ch && ch.faced >= 5 && ch.missed >= 3 && ch.missed / ch.faced >= 0.25) {
-    items.push({
+    if (chancesIsLesson) {
+      const it = items.find((x) => x.kind === "lesson");
+      if (it) {
+        it.detail += ` Across all reviewed games you punished ${ch.punished} of ${ch.faced} opponent mistakes.`;
+        it.points = Math.max(it.points, ch.givenBack / 100);
+      }
+    } else items.push({
       kind: "chances",
       title: "Punish your opponents' mistakes",
       detail: `Your opponents made ${ch.faced} mistakes in your ${profile.reviewedGames} reviewed games and you punished ${ch.punished} (${Math.round((ch.punished / ch.faced) * 100)}%)` +

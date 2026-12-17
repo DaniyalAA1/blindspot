@@ -1,13 +1,16 @@
 import { bad, cleanUsername, ndjsonStream } from "@/lib/http";
-import { leakHistory, OPENING_REPORT_VERSION, type OpeningReport } from "@/lib/openings";
+import { leakHistory, leakTrends, OPENING_REPORT_VERSION, type OpeningReport } from "@/lib/openings";
 import { scanOpening } from "@/lib/openingScan";
 import { getProfile } from "@/lib/profile";
 import { loadGames, loadOpeningReport, saveOpeningReport } from "@/lib/store";
 
 /** Month-by-month repeats per leak, from all the player's games (cheap: no engine). */
+// The 30-day trend is recomputed too, so it is current even when the report was scanned a while ago.
 async function withHistory(username: string, report: OpeningReport): Promise<OpeningReport> {
-  const history = leakHistory(await loadGames(username), report);
-  return { ...report, leaks: report.leaks.map((l) => ({ ...l, history: history[l.key + l.uci] })) };
+  const games = await loadGames(username);
+  const history = leakHistory(games, report);
+  const trends = leakTrends(games, report);
+  return { ...report, leaks: report.leaks.map((l) => ({ ...l, trend: trends.get(l.key + l.uci), history: history[l.key + l.uci] })) };
 }
 
 // Build (or load) the opening report for one of the player's openings, streaming engine progress.
