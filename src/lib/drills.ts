@@ -41,6 +41,7 @@ export interface DeckStats {
   points: number; // expected points lost in games (sum of win% / 100)
   stake: number; // the same, each mistake halved per half-life of age
   recent: number; // positions from the last 90 days
+  recentPoints: number; // points lost in those
   lastSeen: number; // unix seconds
   masteredShare: number; // 0..1
 }
@@ -63,6 +64,7 @@ export function deckStats(cards: DrillCard[], now = Date.now(), halfLife = HALF_
     points: Math.round(cards.reduce((a, c) => a + c.item.cost, 0)) / 100,
     stake: cards.reduce((a, c) => a + c.item.cost * recencyWeight(c.endTime, nowSec, halfLife), 0) / 100,
     recent: cards.filter((c) => c.endTime >= nowSec - RECENT * DAY).length,
+    recentPoints: Math.round(cards.filter((c) => c.endTime >= nowSec - RECENT * DAY).reduce((a, c) => a + c.item.cost, 0)) / 100,
     lastSeen: cards.reduce((a, c) => Math.max(a, c.endTime), 0),
     masteredShare: cards.length ? mastered / cards.length : 0,
   };

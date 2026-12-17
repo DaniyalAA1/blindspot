@@ -244,6 +244,8 @@ test("tacticMotif: mate, fork, discovered, pin, skewer, free piece", async () =>
   assert.equal(tacticMotif("8/8/8/8/q3k3/8/8/6KR w - - 0 1", "h1h4")?.kind, "skewer");
   // Free piece: undefended knight.
   assert.equal(tacticMotif("4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", "d1d5")?.kind, "free-piece");
+  // Pinning a pawn is not a motif worth a drill.
+  assert.equal(tacticMotif("4k3/8/8/3b4/8/8/6P1/4K2R b - - 0 1", "d5f3"), null);
   // A quiet move is no motif.
   assert.equal(tacticMotif("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", "e1e2"), null);
 });

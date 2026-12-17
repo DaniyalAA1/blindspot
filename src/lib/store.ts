@@ -304,3 +304,11 @@ export async function loadAskCache<T>(username: string): Promise<Record<string, 
 export async function saveAskCache(username: string, cache: Record<string, unknown>): Promise<void> {
   await writeJson(path.join(userDir(username), "ask-cache.json"), cache);
 }
+
+// ---- Drills: concept and tactic motif per reviewed mistake, keyed "<gameId>:<ply>:<bestUci>" ----
+export async function loadDrillTags<T>(username: string): Promise<{ v: number; tags: Record<string, T> } | null> {
+  return readJson<{ v: number; tags: Record<string, T> }>(path.join(userDir(username), "drill-tags.json"));
+}
+export async function saveDrillTags(username: string, data: { v: number; tags: Record<string, unknown> }): Promise<void> {
+  await writeJson(path.join(userDir(username), "drill-tags.json"), data);
+}

@@ -8,6 +8,7 @@ import { loadMoments, type MomentPuzzle } from "./moments";
 import { openingFamily } from "./pgn";
 import { getProfile } from "./profile";
 import { siteOf } from "./players";
+import { listAnalyzedIds, loadDrillTags, loadGameMap, saveDrillTags } from "./store";
 import { attachLearnability, trainingPools } from "./trainPools";
 import type { TrainItem } from "./training";
 
@@ -40,20 +41,38 @@ const ENDGAMES: Record<ReturnType<typeof endgameKind>, { title: string; icon: st
 /** Pieces on the board other than kings and pawns: "endgame" drills want real endings. */
 const endgamePieces = (fen: string) => [...fen.split(" ")[0]].filter((c) => "qrbnQRBN".includes(c)).length;
 
-// The motif of Stockfish's move only depends on the position and the move: cache it across requests.
-const motifCache: Map<string, MotifKind | null> =
-  ((globalThis as { __blindspotMotifs?: Map<string, MotifKind | null> }).__blindspotMotifs ??= new Map());
-function motifOf(m: MomentPuzzle): MotifKind | null {
-  if (!m.bestUci) return null;
-  const k = `${m.fen}|${m.bestUci}`;
-  if (!motifCache.has(k)) {
-    let v: MotifKind | null = null;
-    try { v = tacticMotif(m.fen, m.bestUci)?.kind ?? null; } catch { v = null; }
-    // A forced mate Stockfish found further down the line is still a missed mate.
-    if (v !== "mate" && m.tags.includes("missed-mate")) v = "mate";
-    motifCache.set(k, v);
+// Concept and motif only depend on the position and the two moves: computed once per mistake and kept
+// in data/<user>/drill-tags.json (thousands of reviews take ~8 s to classify from scratch).
+const TAGS_VERSION = 2; // bump when tacticMotif, conceptFacts or primaryConcept change what they return
+type Tag = { c: ConceptKey | null; m: MotifKind | null };
+const tagCache: Map<string, Record<string, Tag>> =
+  ((globalThis as { __blindspotDrillTags?: Map<string, Record<string, Tag>> }).__blindspotDrillTags ??= new Map());
+
+function classify(m: MomentPuzzle): Tag {
+  let motif: MotifKind | null = null;
+  try { motif = tacticMotif(m.fen, m.bestUci!)?.kind ?? null; } catch { motif = null; }
+  // A forced mate Stockfish found further down the line is still a missed mate.
+  if (motif !== "mate" && m.tags.includes("missed-mate")) motif = "mate";
+  return { c: primaryConcept(m.tags, factsFor(m).map((c) => c.id)), m: motif };
+}
+
+async function tagsFor(username: string, ms: MomentPuzzle[]): Promise<Map<MomentPuzzle, Tag>> {
+  const k = `${username.toLowerCase()}|${TAGS_VERSION}`;
+  let tags = tagCache.get(k);
+  if (!tags) {
+    const saved = await loadDrillTags<Tag>(username);
+    tags = saved?.v === TAGS_VERSION ? saved.tags : {};
+    tagCache.set(k, tags);
   }
-  return motifCache.get(k)!;
+  let added = 0;
+  const out = new Map<MomentPuzzle, Tag>();
+  for (const m of ms) {
+    const key = `${m.gameId}:${m.ply}:${m.bestUci}`;
+    if (!tags[key]) { tags[key] = classify(m); added++; }
+    out.set(m, tags[key]);
+  }
+  if (added) await saveDrillTags(username, { v: TAGS_VERSION, tags });
+  return out;
 }
 
 function momentItem(username: string, m: MomentPuzzle, label: string, hint: string): TrainItem {
@@ -81,6 +100,7 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
   const u = encodeURIComponent(username);
   const [moments, pools] = await Promise.all([loadMoments(username), trainingPools(username)]);
   const usable = moments.filter((m) => m.winLoss >= 7 && m.bestUci);
+  const tags = await tagsFor(username, usable);
   const decks = new Map<string, DeckInput>();
   const add = (d: Omit<DeckInput, "cards">, card: DrillCard) => {
     const deck = decks.get(d.id) ?? decks.set(d.id, { ...d, cards: [] }).get(d.id)!;
@@ -89,14 +109,13 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
 
   for (const m of usable) {
     // Tactics: Stockfish's move was a tactic the player didn't play.
-    const motif = motifOf(m);
+    const { m: motif, c: concept } = tags.get(m)!;
     if (motif && m.winLoss >= 10) {
       const t = MOTIFS[motif];
       add({ id: `tac:${motif}`, category: "tactics", title: t.title, icon: t.icon, blurb: t.blurb, hint: t.hint, href: `/lessons/${u}` },
         { item: momentItem(username, m, t.title, t.hint), endTime: m.endTime });
     }
 
-    const concept = primaryConcept(m.tags, factsFor(m).map((c) => c.id));
     const category = concept ? CONCEPT_CATEGORY(concept) : null;
     if (concept && category) {
       // A missed fork filed under "punish the mistake" is already in its motif deck.
@@ -159,11 +178,15 @@ export interface DrillsOverview {
   decks: Deck[];
   categories: { key: DrillCategory; title: string; icon: string; blurb: string; score: number; decks: number }[];
   totals: { positions: number; due: number; mastered: number };
+  reviewedGames: number;
+  recentGames: number; // reviewed games from the last 90 days: "points per 100 games lately"
 }
 
 export async function drillsOverview(username: string): Promise<DrillsOverview> {
-  const inputs = await deckInputs(username);
+  const [inputs, ids, byGame] = await Promise.all([deckInputs(username), listAnalyzedIds(username), loadGameMap(username)]);
   const decks = rankDecks(inputs);
+  const since = Date.now() / 1000 - 90 * 86_400;
+  const recentGames = ids.filter((id) => (byGame.get(id)?.endTime ?? 0) >= since).length;
   const categories = (Object.keys(CATEGORIES) as DrillCategory[]).map((key) => {
     const mine = decks.filter((d) => d.category === key);
     return { key, ...CATEGORIES[key], score: Math.round(mine.reduce((a, d) => a + d.score, 0) * 100) / 100, decks: mine.length };
@@ -176,6 +199,8 @@ export async function drillsOverview(username: string): Promise<DrillsOverview> 
       due: decks.reduce((a, d) => a + d.stats.due, 0),
       mastered: decks.reduce((a, d) => a + d.stats.mastered, 0),
     },
+    reviewedGames: ids.length,
+    recentGames,
   };
 }
 

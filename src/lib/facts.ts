@@ -921,7 +921,16 @@ export function tacticMotif(fen: string, uci: string): Motif | null {
     }
   }
 
-  const line = tactics.find((t) => t.kind === "pin" || t.kind === "skewer");
+  // Pins and skewers that matter: the pinned piece is a real piece (or pinned to the king), the piece
+  // won behind a skewer is worth having (a minor piece or more, or a pawn about to promote).
+  const line = tactics.find((t) => {
+    const front = after.get(t.squares[0] as Square);
+    const back = after.get(t.squares[1] as Square);
+    if (!front || !back) return false;
+    if (t.kind === "pin") return front.type !== "p";
+    if (t.kind === "skewer") return VALUE[back.type] >= 3 || (back.type === "p" && (t.squares[1][1] === "2" || t.squares[1][1] === "7"));
+    return false;
+  });
   if (line) return { kind: line.kind as "pin" | "skewer", text: line.text, squares: [mv.to, ...line.squares] };
 
   if (mv.captured) {

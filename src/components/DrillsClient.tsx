@@ -1,0 +1,276 @@
+"use client";
+// Drills: targeted practice on the player's highest-ROI weaknesses. Decks come from their own games
+// (an opening, a tactic motif, a positional idea, an endgame type, the clock); every answer is judged
+// by Stockfish and feeds the same spaced repetition as the rest of training.
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import MiniBoard from "./MiniBoard";
+import { REFRESHED } from "./RefreshBanner";
+import TrainRunner from "./TrainRunner";
+import type { DrillSession, DrillsOverview } from "@/lib/drillData";
+import type { Deck, DrillCategory } from "@/lib/drills";
+
+const SIZES = [5, 10, 20];
+const CAT_TONE: Record<DrillCategory, string> = {
+  openings: "from-violet-500/25 to-violet-500/5 border-violet-400/30",
+  tactics: "from-rose-500/25 to-rose-500/5 border-rose-400/30",
+  defense: "from-orange-500/25 to-orange-500/5 border-orange-400/30",
+  positional: "from-sky-500/25 to-sky-500/5 border-sky-400/30",
+  endgame: "from-emerald-500/25 to-emerald-500/5 border-emerald-400/30",
+  clock: "from-amber-500/25 to-amber-500/5 border-amber-400/30",
+};
+const CAT_BAR: Record<DrillCategory, string> = {
+  openings: "bg-violet-400", tactics: "bg-rose-400", defense: "bg-orange-400", positional: "bg-sky-400", endgame: "bg-emerald-400", clock: "bg-amber-400",
+};
+
+function ago(s: number) {
+  if (!s) return "";
+  const days = Math.floor((Date.now() / 1000 - s) / 86_400);
+  if (days < 1) return "today";
+  if (days < 2) return "yesterday";
+  if (days < 45) return `${days} days ago`;
+  if (days < 548) return `${Math.round(days / 30)} months ago`;
+  return `${Math.round(days / 365)} years ago`;
+}
+
+/** Points lost per 100 games lately: what fixing this deck is worth now. */
+const per100 = (d: Deck, recentGames: number) => (recentGames >= 10 ? Math.round((d.stats.recentPoints / recentGames) * 1000) / 10 : null);
+
+export default function DrillsClient({ username }: { username: string }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const which = params.get("deck");
+  const [data, setData] = useState<DrillsOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [session, setSession] = useState<DrillSession | null>(null);
+  const [size, setSize] = useState(10);
+  const [round, setRound] = useState(0);
+  const [openCats, setOpenCats] = useState<Set<DrillCategory>>(new Set());
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/drills?username=${encodeURIComponent(username)}`)
+      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(new Error(e.error)))))
+      .then((d) => { if (alive) setData(d); })
+      .catch((e) => { if (alive) setError(String(e.message ?? e)); });
+    return () => { alive = false; };
+  }, [username, version]);
+
+  useEffect(() => {
+    if (!which) return;
+    let alive = true;
+    fetch(`/api/drills?username=${encodeURIComponent(username)}&deck=${encodeURIComponent(which)}&size=${size}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive) setSession(d); });
+    return () => { alive = false; setSession(null); };
+  }, [username, which, size, round]);
+
+  useEffect(() => {
+    const on = () => setVersion((v) => v + 1);
+    window.addEventListener(REFRESHED, on);
+    return () => window.removeEventListener(REFRESHED, on);
+  }, []);
+
+  const go = useCallback((deck: string | null) => {
+    const u = `/drills/${encodeURIComponent(username)}${deck ? `?deck=${encodeURIComponent(deck)}` : ""}`;
+    router.push(u, { scroll: false });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [router, username]);
+
+  const maxScore = data?.decks[0]?.score ?? 1;
+  const top = data?.decks.slice(0, 3) ?? [];
+
+  return (
+    <div className="w-full max-w-[1400px] mx-auto px-4 py-6 space-y-6">
+      {!which && <header className="flex flex-wrap items-end justify-between gap-4 animate-[fadeUp_400ms_ease-out_both]">
+        <div>
+          <Link href={`/player/${username}`} className="text-sm text-zinc-400 hover:text-white">← {username}</Link>
+          <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Drills</h1>
+          <p className="text-zinc-400 mt-1 max-w-2xl">
+            Targeted practice on what costs you the most: the openings you play, the tactics you miss, the positional ideas
+            you get wrong. Every position is from your own games, every answer is judged by Stockfish.
+          </p>
+        </div>
+        {data && (
+          <div className="flex gap-2">
+            <Stat value={data.totals.positions.toLocaleString()} label="positions" />
+            <Stat value={data.decks.length.toString()} label="decks" />
+            <Stat value={data.totals.mastered.toLocaleString()} label="mastered" />
+          </div>
+        )}
+      </header>}
+
+      {error && <p className="text-red-300">{error}</p>}
+      {!data && !error && !which && <p className="text-zinc-400">Sorting your positions into decks…</p>}
+
+      {which && (
+        <section className="panel p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <button onClick={() => go(null)} className="text-sm text-zinc-400 hover:text-white">← All drills</button>
+              <h1 className="font-display text-3xl font-semibold tracking-tight">{session?.title ?? "Building your drill…"}</h1>
+            </div>
+            <div className="flex items-center gap-1 text-sm">
+              <span className="text-zinc-500 mr-1">Positions</span>
+              {SIZES.map((n) => (
+                <button key={n} onClick={() => { setSize(n); setRound((r) => r + 1); }}
+                  className={`px-2.5 py-1 rounded-md border ${size === n ? "bg-violet-500/30 border-violet-400/50" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>{n}</button>
+              ))}
+            </div>
+          </div>
+          <DeckHints session={session} decks={data?.decks ?? []} />
+          {session && session.items.length > 0 && (
+            <TrainRunner
+              key={`${which}-${round}`}
+              username={username}
+              model={session.level?.model}
+              items={session.items}
+              onFinished={() => setVersion((v) => v + 1)}
+              onRestart={() => setRound((r) => r + 1)}
+              restartLabel="Another round"
+            />
+          )}
+          {session && !session.items.length && (
+            <p className="text-zinc-300">Nothing is due in this deck right now: every position is scheduled for later. Pick another deck, or come back tomorrow.</p>
+          )}
+        </section>
+      )}
+
+      {data && !which && data.decks.length > 0 && (
+        <section className={`rounded-2xl border bg-gradient-to-br p-5 md:p-6 ${CAT_TONE[top[0].category]} grid md:grid-cols-[1fr_auto] gap-5 items-center`}>
+          <div className="space-y-3">
+            <div className="text-xs uppercase tracking-wider text-zinc-300">Highest return right now</div>
+            <h2 className="font-display text-3xl font-semibold tracking-tight">Drill your top 3 weaknesses</h2>
+            <ol className="space-y-1.5">
+              {top.map((d, i) => {
+                const p = per100(d, data.recentGames);
+                return (
+                  <li key={d.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                    <span className="text-zinc-500 tabular-nums">{i + 1}.</span>
+                    <button onClick={() => go(d.id)} className="font-semibold hover:underline">{d.icon} {d.title}</button>
+                    <span className="text-zinc-400">{CATEGORY_LABEL[d.category]}</span>
+                    <span className="text-zinc-400">· {p !== null ? `${p} pts per 100 games lately` : `${d.stats.points} pts lost`}</span>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="text-xs text-zinc-400 max-w-xl">
+              Ranked by points lost in your {data.reviewedGames.toLocaleString()} reviewed games (win chance given up ÷ 100), recent games
+              counting more, and less once you&apos;ve mastered a deck.
+            </p>
+          </div>
+          <div className="flex md:flex-col gap-2">
+            <button onClick={() => go("top")} className="btn-primary px-6 py-3 text-base">▶ Start drill</button>
+            <Link href={`/train/${username}`} className="text-center px-4 py-2 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">Today&apos;s training</Link>
+          </div>
+        </section>
+      )}
+
+      {data && !data.decks.length && (
+        <section className="panel p-6 space-y-2 max-w-2xl">
+          <h2 className="font-display text-2xl font-semibold">No drills yet</h2>
+          <p className="text-sm text-zinc-400">Drills are built from your reviewed games. Review some games (or run the whole-history review on your player page), then come back.</p>
+          <Link href={`/player/${username}`} className="btn-primary inline-block px-4 py-2 text-sm">Go to your games</Link>
+        </section>
+      )}
+
+      {data && !which && data.categories.filter((c) => c.decks).map((c) => {
+        const decks = data.decks.filter((d) => d.category === c.key);
+        const open = openCats.has(c.key);
+        const shown = open ? decks : decks.slice(0, 4);
+        return (
+          <section key={c.key} className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-semibold tracking-tight">{c.icon} {c.title}</h2>
+                <p className="text-sm text-zinc-400">{c.blurb}</p>
+              </div>
+              {decks.length > 1 && (
+                <button onClick={() => go(`cat:${c.key}`)} className="px-3 py-1.5 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">▶ Mix the top {Math.min(3, decks.length)}</button>
+              )}
+            </div>
+            <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              {shown.map((d) => <DeckCard key={d.id} deck={d} maxScore={maxScore} recentGames={data.recentGames} onDrill={() => go(d.id)} />)}
+            </div>
+            {decks.length > 4 && (
+              <button onClick={() => setOpenCats((s) => { const n = new Set(s); if (open) n.delete(c.key); else n.add(c.key); return n; })}
+                className="text-sm text-violet-300 hover:text-violet-200">{open ? "Show fewer" : `Show all ${decks.length}`}</button>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const CATEGORY_LABEL: Record<DrillCategory, string> = {
+  openings: "opening", tactics: "tactics", defense: "defence", positional: "positional", endgame: "endgame", clock: "clock",
+};
+
+function DeckHints({ session, decks }: { session: DrillSession | null; decks: Deck[] }) {
+  const mine = useMemo(() => (session ? session.decks.map((s) => decks.find((d) => d.id === s.id)).filter((d) => d !== undefined) : []), [session, decks]);
+  if (!mine.length) return null;
+  return (
+    <ul className="space-y-0.5 text-sm">
+      {mine.map((d) => (
+        <li key={d.id} className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-semibold">{d.icon} {d.title}</span>
+          {session && session.decks.length > 1 && <span className="text-xs text-zinc-500 tabular-nums">{session.items.filter((i) => i.deck === d.id).length} positions</span>}
+          <span className="text-zinc-400">{d.hint}</span>
+          {d.href && <Link href={d.href} className="text-xs text-violet-300 hover:text-violet-200">Learn the idea →</Link>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; maxScore: number; recentGames: number; onDrill: () => void }) {
+  const s = d.stats;
+  const p = per100(d, recentGames);
+  const mastery = s.tried ? Math.round((s.solved / s.tried) * 100) : null;
+  return (
+    <div className={`group rounded-xl border bg-gradient-to-b p-3 flex flex-col gap-2.5 ${CAT_TONE[d.category]}`}>
+      <div className="flex gap-3">
+        {d.preview && (
+          <button onClick={onDrill} className="w-24 shrink-0" aria-label={`Drill ${d.title}`}>
+            <MiniBoard fen={d.preview.fen} orientation={d.preview.color === "b" ? "black" : "white"} className="rounded-md group-hover:opacity-90" />
+          </button>
+        )}
+        <div className="min-w-0 space-y-1">
+          <h3 className="font-semibold leading-tight">{d.icon} {d.title}</h3>
+          <p className="text-xs text-zinc-400 line-clamp-3">{d.blurb}</p>
+        </div>
+      </div>
+      <div className="space-y-1" title="Return on investment: points lost in your games, recent ones counting more, less once mastered">
+        <div className="flex justify-between text-xs">
+          <span className="text-zinc-400">ROI</span>
+          <span className="tabular-nums text-zinc-200">{p !== null ? `${p} pts / 100 games lately` : `${s.points} pts lost`}</span>
+        </div>
+        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className={`h-full rounded-full ${CAT_BAR[d.category]}`} style={{ width: `${Math.max(4, (d.score / maxScore) * 100)}%` }} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-zinc-400">
+        <span>{s.positions.toLocaleString()} positions{s.due < s.positions ? ` · ${s.due.toLocaleString()} ready` : ""}</span>
+        <span>{s.recent} in last 90 days</span>
+        {s.lastSeen > 0 && <span>last {ago(s.lastSeen)}</span>}
+        {mastery !== null && <span className="text-emerald-300">{mastery}% solved · {s.mastered} mastered</span>}
+      </div>
+      <div className="mt-auto flex items-center gap-2">
+        <button onClick={onDrill} disabled={!s.due} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-40">{s.due ? "▶ Drill" : "All caught up"}</button>
+        {d.href && <Link href={d.href} className="text-xs text-zinc-400 hover:text-white">Learn →</Link>}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="panel px-4 py-2 text-center">
+      <div className="font-display text-2xl font-semibold">{value}</div>
+      <div className="text-[11px] uppercase tracking-wider text-zinc-500">{label}</div>
+    </div>
+  );
+}
