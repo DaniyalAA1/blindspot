@@ -1,6 +1,6 @@
 // The player's reviewed mistakes, as trainable positions (server only: reads the data folder).
 import { loadReviewDigests, reviewGeneration } from "./reviewIndex";
-import { loadGame, loadGames, loadPuzzles, type PuzzleRecord } from "./store";
+import { loadGameMap, loadGames, loadPuzzles, type PuzzleRecord } from "./store";
 import type { Classification, Color } from "./types";
 
 export interface MomentPuzzle {
@@ -25,9 +25,12 @@ export interface MomentPuzzle {
 }
 
 // The positions themselves only change when a review does; spaced-repetition state is looked up fresh.
+// While the whole-history review runs, a review lands every few seconds: each game's positions are
+// cached by its digest object (the review index keeps unchanged digests), so only new reviews are rebuilt.
 type Base = Omit<MomentPuzzle, "puzzle">;
-const baseCache: Map<string, { gen: number; games: unknown; list: Base[] }> =
-  ((globalThis as { __blindspotMoments?: Map<string, { gen: number; games: unknown; list: Base[] }> }).__blindspotMoments ??= new Map());
+type BaseCache = { gen: number; games: unknown; list: Base[]; perGame: WeakMap<object, Base[]> };
+const baseCache: Map<string, BaseCache> =
+  ((globalThis as { __blindspotMoments2?: Map<string, BaseCache> }).__blindspotMoments2 ??= new Map());
 
 async function baseMoments(username: string): Promise<Base[]> {
   const digests = await loadReviewDigests(username);
@@ -36,37 +39,45 @@ async function baseMoments(username: string): Promise<Base[]> {
   const key = username.toLowerCase();
   const hit = baseCache.get(key);
   if (hit && hit.gen === gen && hit.games === games) return hit.list;
+  const perGame = hit && hit.games === games ? hit.perGame : new WeakMap<object, Base[]>();
+  const byId = await loadGameMap(username);
   const list: Base[] = [];
   for (const [id, d] of Object.entries(digests)) {
     if (!d.moments.length) continue;
-    const game = await loadGame(username, id);
-    if (!game) continue;
-    for (const m of d.moments) {
-      const ply = game.plies[m.ply - 1];
-      if (!ply) continue;
-      list.push({
-        gameId: game.id,
-        ply: m.ply,
-        san: m.san,
-        uci: ply.uci,
-        moveNumber: ply.moveNumber,
-        color: ply.color,
-        classification: m.classification,
-        winLoss: Math.round(m.winLoss),
-        phase: m.phase,
-        tags: m.tags,
-        fen: ply.fenBefore,
-        bestSan: m.bestSan,
-        bestUci: m.bestUci,
-        opening: game.opening,
-        endTime: game.endTime,
-        opponent: (ply.color === "w" ? game.black : game.white).username,
-        depth: d.depth,
-      });
+    let ms = perGame.get(d);
+    if (!ms) {
+      ms = [];
+      const game = byId.get(id);
+      if (!game) continue;
+      for (const m of d.moments) {
+        const ply = game.plies[m.ply - 1];
+        if (!ply) continue;
+        ms.push({
+          gameId: game.id,
+          ply: m.ply,
+          san: m.san,
+          uci: ply.uci,
+          moveNumber: ply.moveNumber,
+          color: ply.color,
+          classification: m.classification,
+          winLoss: Math.round(m.winLoss),
+          phase: m.phase,
+          tags: m.tags,
+          fen: ply.fenBefore,
+          bestSan: m.bestSan,
+          bestUci: m.bestUci,
+          opening: game.opening,
+          endTime: game.endTime,
+          opponent: (ply.color === "w" ? game.black : game.white).username,
+          depth: d.depth,
+        });
+      }
+      perGame.set(d, ms);
     }
+    for (const m of ms) list.push(m);
   }
   list.sort((a, b) => b.winLoss - a.winLoss);
-  baseCache.set(key, { gen, games, list });
+  baseCache.set(key, { gen, games, list, perGame });
   return list;
 }
 

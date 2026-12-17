@@ -10,7 +10,8 @@ import { loadMoments, type MomentPuzzle } from "./moments";
 import { parseTimeControl } from "./pgn";
 import { BACKFILL_DEPTH } from "./backfillPlan";
 import { confirming } from "./confirmExamples";
-import { listAnalyzedIds, loadAnalysis, loadGame } from "./store";
+import { loadReviewDigests } from "./reviewIndex";
+import { listAnalyzedIds, loadAnalysis, loadGame, loadGameMap } from "./store";
 import { dueOrder, type TrainItem } from "./training";
 
 export interface LessonExample {
@@ -34,9 +35,10 @@ export interface LessonExample {
   arrows: { from: string; to: string }[];
   gameHref: string;
   deep: boolean; // its game's review was at full engine depth
+  era: "now" | "then"; // "then": the same mistake from over a year ago
 }
 
-export type LessonView = Omit<LessonRank, "examples" | "practice"> & {
+export type LessonView = Omit<LessonRank, "examples" | "practice" | "then"> & {
   info: Concept;
   exampleViews: LessonExample[];
   items: TrainItem[]; // the test: due positions of this concept from the player's games
@@ -64,7 +66,21 @@ function factsFor(m: Pick<MomentPuzzle, "fen" | "uci" | "bestUci">): ConceptFact
   return v;
 }
 
-async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKey): Promise<LessonExample | null> {
+// An example card is a pure function of its game's review: cache it until that review changes (the digest's
+// mtime). Keeps the lessons page fast while the history review writes a game every few seconds.
+const viewCache: Map<string, LessonExample | null> =
+  ((globalThis as { __blindspotLessonViews?: Map<string, LessonExample | null> }).__blindspotLessonViews ??= new Map());
+
+async function cachedExampleView(username: string, m: MomentPuzzle, concept: ConceptKey, era: "now" | "then", t: number): Promise<LessonExample | null> {
+  const k = `${username.toLowerCase()}|${m.gameId}:${m.ply}|${concept}|${era}|${t}`;
+  if (viewCache.has(k)) return viewCache.get(k)!;
+  const v = await exampleView(username, m, concept, era);
+  if (viewCache.size >= 500) viewCache.delete(viewCache.keys().next().value!);
+  viewCache.set(k, v);
+  return v;
+}
+
+async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKey, era: "now" | "then" = "now"): Promise<LessonExample | null> {
   const [game, analysis] = await Promise.all([loadGame(username, m.gameId), loadAnalysis(username, m.gameId)]);
   const a = analysis?.plies[m.ply - 1];
   const ply = game?.plies[m.ply - 1];
@@ -134,13 +150,14 @@ async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKe
     arrows,
     gameHref: `/review/${encodeURIComponent(username)}/${m.gameId}?ply=${m.ply}`,
     deep: analysis.depth > BACKFILL_DEPTH,
+    era,
   };
 }
 
 export async function buildLessons(username: string, max = 6): Promise<LessonsPayload> {
-  const [moments, ids] = await Promise.all([loadMoments(username), listAnalyzedIds(username)]);
-  const reviewed = (await Promise.all(ids.map((id) => loadGame(username, id))))
-    .filter((g) => g !== null).map((g) => ({ gameId: g!.id, endTime: g!.endTime }));
+  const [moments, ids, digests] = await Promise.all([loadMoments(username), listAnalyzedIds(username), loadReviewDigests(username)]);
+  const byId = await loadGameMap(username);
+  const reviewed = ids.map((id) => byId.get(id)).filter((g) => g !== undefined).map((g) => ({ gameId: g.id, endTime: g.endTime }));
 
   const usable = moments.filter((m) => m.winLoss >= 7 && m.bestUci);
   const byKey = new Map<string, MomentPuzzle>();
@@ -155,13 +172,20 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
       key, gameId: m.gameId, endTime: m.endTime, winLoss: m.winLoss, concept,
       specific: facts.some((c) => c.id === concept),
       solved: m.puzzle ? m.puzzle.streak > 0 : null,
+      deep: m.depth > BACKFILL_DEPTH,
     });
   }
 
   const ranks = rankLessons(lm, reviewed, { max });
   const u = encodeURIComponent(username);
   const lessons = await Promise.all(ranks.map(async (r): Promise<LessonView> => {
-    const exampleViews = (await Promise.all(r.examples.map((k) => exampleView(username, byKey.get(k)!, r.concept)))).filter((x) => x !== null);
+    const view = (k: string, era: "now" | "then") => {
+      const m = byKey.get(k)!;
+      return cachedExampleView(username, m, r.concept, era, digests[m.gameId]?.t ?? 0);
+    };
+    const views = r.examples.map((k) => view(k, "now"));
+    if (r.then) views.push(view(r.then, "then"));
+    const exampleViews = (await Promise.all(views)).filter((x) => x !== null);
     const items: TrainItem[] = r.practice.map((k) => byKey.get(k)!).map((m) => ({
       id: `m:${m.gameId}:${m.ply}`,
       puzzleKey: `${m.gameId}:${m.ply}`,
@@ -178,7 +202,7 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
       learnable: null,
       playedUci: m.uci,
     }));
-    const { examples: _examples, practice: _practice, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { examples: _examples, practice: _practice, then: _then, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
     return { ...rest, info: CONCEPTS[r.concept], exampleViews, items: dueOrder(items).slice(0, 8), total: items.length };
   }));
   return { reviewedGames: reviewed.length, mistakes: lm.length, lessons, confirming: confirming(username) };
@@ -186,5 +210,6 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
 
 /** Games behind lesson examples that only have a quick review. */
 export function shallowExampleGames(p: LessonsPayload): string[] {
-  return [...new Set(p.lessons.flatMap((l) => l.exampleViews.filter((e) => !e.deep).map((e) => e.gameId)))];
+  // "Then" examples are only for comparison: they don't wait on the engine.
+  return [...new Set(p.lessons.flatMap((l) => l.exampleViews.filter((e) => !e.deep && e.era === "now").map((e) => e.gameId)))];
 }

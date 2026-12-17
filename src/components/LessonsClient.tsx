@@ -167,6 +167,23 @@ function Trend({ trend }: { trend: NonNullable<LessonView["trend"]> }) {
   );
 }
 
+function ThenNote({ lesson, ex }: { lesson: LessonView; ex: LessonExample }) {
+  const t = lesson.trend;
+  const years = Math.max(1, Math.round((lesson.lastSeen - ex.date) / (365 * 86_400)));
+  return (
+    <div className="cc-panel-2 rounded-lg p-3 text-sm">
+      <span className="font-bold">The same idea, {years === 1 ? "a year" : `${years} years`} ago.</span>{" "}
+      {t
+        ? t.status === "better"
+          ? `It's fading: ${t.earlierRate} per game in ${t.earlierLabel}, ${t.recentRate} in the last 90 days. Compare this position with the recent ones: what do you see now that you missed then?`
+          : t.status === "worse"
+            ? `It's happening more now (${t.recentRate} per game in the last 90 days, ${t.earlierRate} in ${t.earlierLabel}). The recent examples show where it still catches you.`
+            : `It hasn't gone away (${t.recentRate} per game in the last 90 days, ${t.earlierRate} in ${t.earlierLabel}), so this is a habit, not a one-off.`
+        : "Compare it with the recent examples: the same idea in a different position."}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- one lesson
 
 function Coach({ children, title }: { children: React.ReactNode; title?: React.ReactNode }) {
@@ -332,11 +349,14 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
               <>
                 <div className="flex items-center justify-between">
                   <div className="text-sm cc-muted">
-                    Example {exIdx + 1} of {l.exampleViews.length} · vs {ex.opponent} · {date(ex.date)}
-                    {!ex.deep && <span className="ml-2 text-[11px] text-[#e6912c]" title="This game had the quick history review. It's being re-reviewed at full depth now; the example may change when you come back.">quick review · re-checking</span>}
+                    {ex.era === "then" ? "Then vs now · " : ""}Example {exIdx + 1} of {l.exampleViews.length} · vs {ex.opponent} · {date(ex.date)}
+                    {!ex.deep && (ex.era === "then"
+                      ? <span className="ml-2 text-[11px] text-[#e6912c]" title="This game had the quick history review (Stockfish depth 12). Open the full game review to re-review it at full depth.">quick review</span>
+                      : <span className="ml-2 text-[11px] text-[#e6912c]" title="This game had the quick history review. It's being re-reviewed at full depth now; the example may change when you come back.">quick review · re-checking</span>)}
                   </div>
                   <Link href={ex.gameHref} className="text-sm text-[#81b64c] hover:underline">Full game review ↗</Link>
                 </div>
+                {ex.era === "then" && <ThenNote lesson={l} ex={ex} />}
                 <Coach title={
                   <span className="flex items-center gap-2">
                     <span className="font-mono">{ex.moveLabel}</span>

@@ -77,3 +77,13 @@ test("coach's take: sentences naming moves outside the example's data are caught
   assert.deepEqual(unknownMoves("Rhg4 brings the rook to the g-file, and after Qe7 Rg6 the pressure grows.", ex), []);
   assert.deepEqual(unknownMoves("Their Bd7 left g6 weak; Nf5 would have exploited it.", ex), ["Nf5"]);
 });
+
+test("then vs now: one example from over a year ago, board-specific and full-depth first", () => {
+  const ms = [
+    m("trades", 40, 10), m("trades", 20, 400), m("trades", 15, 500, { deep: true }), m("trades", 10, 600, { specific: true }), m("trades", 30, 200),
+  ];
+  const [l] = rankLessons(ms, [], { now: NOW });
+  assert.equal(l.then, ms[3].key);
+  const [none] = rankLessons([m("center", 10, 10), m("center", 10, 20), m("center", 10, 30)], [], { now: NOW });
+  assert.equal(none.then, null);
+});

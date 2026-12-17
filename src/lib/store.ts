@@ -67,6 +67,10 @@ async function cachedGames(username: string) {
 export async function loadGames(username: string): Promise<Game[]> {
   return (await cachedGames(username)).games;
 }
+/** id -> game, one games.json check for a whole batch of lookups. Read-only, shared across requests. */
+export async function loadGameMap(username: string): Promise<Map<string, Game>> {
+  return (await cachedGames(username)).byId;
+}
 export async function loadGame(username: string, id: string): Promise<Game | null> {
   return (await cachedGames(username)).byId.get(id) ?? null;
 }
@@ -79,8 +83,35 @@ export async function loadAnalysis(username: string, id: string): Promise<GameAn
   return readJson<GameAnalysis>(path.join(userDir(username), "analysis", safe(id) + ".json"));
 }
 
+// Reviews written by this process since the review index last looked (see reviewIndex.ts): lets it skip
+// statting every review file on each request while the history review writes one every few seconds.
+const analysisWrites: Map<string, Set<string>> =
+  ((globalThis as { __blindspotAnalysisWrites?: Map<string, Set<string>> }).__blindspotAnalysisWrites ??= new Map());
+
 export async function saveAnalysis(username: string, a: GameAnalysis): Promise<void> {
   await writeJson(path.join(userDir(username), "analysis", safe(a.gameId) + ".json"), a);
+  const k = safe(username);
+  (analysisWrites.get(k) ?? analysisWrites.set(k, new Set()).get(k)!).add(safe(a.gameId));
+}
+
+/** Game ids whose review this process saved since the last call (and clears the list). */
+export function takeAnalysisWrites(username: string): string[] {
+  const k = safe(username);
+  const ids = [...(analysisWrites.get(k) ?? [])];
+  analysisWrites.delete(k);
+  return ids;
+}
+
+/** mtimes of just these reviews (missing files are left out). */
+export async function analysisTimesOf(username: string, ids: string[]): Promise<Map<string, number>> {
+  const dir = path.join(userDir(username), "analysis");
+  const out = new Map<string, number>();
+  await Promise.all(ids.map(async (id) => {
+    try {
+      out.set(id, (await fs.stat(path.join(dir, safe(id) + ".json"))).mtimeMs);
+    } catch { /* not there */ }
+  }));
+  return out;
 }
 
 export async function listAnalyzedIds(username: string): Promise<string[]> {

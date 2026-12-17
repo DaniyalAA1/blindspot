@@ -3,7 +3,7 @@
 // the trainer and the lessons read this index instead of every review file. It is rebuilt
 // incrementally: a review whose file changed (or is new) is re-read, nothing else.
 import { findChances, MISSED_PUNISH_TAG, type Chance } from "./chances";
-import { analysisTimes, loadAnalysis, loadGame, loadReviewIndex, saveReviewIndex } from "./store";
+import { analysisTimes, analysisTimesOf, loadAnalysis, loadGame, loadReviewIndex, saveReviewIndex, takeAnalysisWrites } from "./store";
 import type { Color, GameAnalysis } from "./types";
 
 export type DigestMoment = GameAnalysis["moments"][number] & { bestSan: string | null; bestUci: string | null };
@@ -52,12 +52,23 @@ export function loadReviewDigests(username: string): Promise<Record<string, Revi
   return job;
 }
 
+// A full scan stats every review file; between scans, only reviews this process wrote are re-read.
+const FULL_SCAN_MS = 60_000;
+const lastFullScan: Map<string, number> =
+  ((globalThis as { __blindspotIndexScan?: Map<string, number> }).__blindspotIndexScan ??= new Map());
+
 async function refresh(username: string, key: string): Promise<Record<string, ReviewDigest>> {
-  const index = cache.get(key) ?? (await loadReviewIndex<ReviewDigest>(username));
-  const times = await analysisTimes(username);
+  const cached = cache.get(key);
+  const index = cached ?? (await loadReviewIndex<ReviewDigest>(username));
+  const full = !cached || Date.now() - (lastFullScan.get(key) ?? 0) > FULL_SCAN_MS;
+  const written = takeAnalysisWrites(username);
+  const times = full ? await analysisTimes(username) : await analysisTimesOf(username, written);
+  if (full) lastFullScan.set(key, Date.now());
   let changed = false;
-  for (const id of Object.keys(index)) {
-    if (!times.has(id)) { delete index[id]; changed = true; }
+  if (full) {
+    for (const id of Object.keys(index)) {
+      if (!times.has(id)) { delete index[id]; changed = true; }
+    }
   }
   for (const [id, t] of times) {
     if (index[id]?.t === t && index[id].v === DIGEST_VERSION) continue;
@@ -69,6 +80,6 @@ async function refresh(username: string, key: string): Promise<Record<string, Re
   }
   cache.set(key, index);
   if (changed || !generations.has(key)) generations.set(key, (generations.get(key) ?? 0) + 1);
-  if (changed && times.size) await saveReviewIndex(username, index);
+  if (changed && Object.keys(index).length) await saveReviewIndex(username, index);
   return index;
 }

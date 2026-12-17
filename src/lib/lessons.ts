@@ -13,6 +13,7 @@ export interface LessonMoment {
   concept: ConceptKey;
   specific: boolean; // a concept fact names exactly what happened on the board (best for examples)
   solved: boolean | null; // last try in the trainer: null = never tried
+  deep?: boolean; // its game was reviewed at full engine depth
 }
 
 export interface LessonTrend {
@@ -32,6 +33,7 @@ export interface LessonRank {
   recentCount: number; // mistakes in the last 90 days
   lastSeen: number; // unix seconds of the latest game it happened in
   examples: string[]; // moment keys: specific ones first, then by cost weighted for recency
+  then: string | null; // one example from over a year ago, to compare with now
   practice: string[]; // all its moment keys, by cost weighted for recency
   trend: LessonTrend | null;
   mastery: { tried: number; solved: number }; // last tries in the trainer
@@ -90,9 +92,17 @@ export function rankLessons(
       lastSeen: Math.max(...ms.map((m) => m.endTime)),
       examples: [...sorted.filter((m) => m.specific), ...sorted.filter((m) => !m.specific)].slice(0, 3).map((m) => m.key),
       practice: sorted.map((m) => m.key),
+      then: thenExample(ms, now),
       trend,
       mastery: { tried: tried.length, solved: tried.filter((m) => m.solved).length },
     });
   }
   return out.sort((a, b) => b.roi - a.roi).slice(0, opts.max ?? 6);
+}
+
+/** The same mistake from over a year ago: board-specific first, then full-depth reviews, then the most costly. */
+function thenExample(ms: LessonMoment[], now: number): string | null {
+  const old = ms.filter((m) => m.endTime < now - 365 * DAY);
+  const score = (m: LessonMoment) => (m.specific ? 2000 : 0) + (m.deep ? 1000 : 0) + m.winLoss;
+  return old.length ? old.reduce((a, b) => (score(b) > score(a) ? b : a)).key : null;
 }
