@@ -1,0 +1,62 @@
+// A compact digest of every engine review: the moments to train and the chances the opponent gave.
+// Reviews are ~130 KB each, and the whole-history review makes thousands of them, so the profile,
+// the trainer and the lessons read this index instead of every review file. It is rebuilt
+// incrementally: a review whose file changed (or is new) is re-read, nothing else.
+import { findChances, MISSED_PUNISH_TAG, type Chance } from "./chances";
+import { analysisTimes, loadAnalysis, loadGame, loadReviewIndex, saveReviewIndex } from "./store";
+import type { Color, GameAnalysis } from "./types";
+
+export type DigestMoment = GameAnalysis["moments"][number] & { bestSan: string | null; bestUci: string | null };
+
+export interface ReviewDigest {
+  t: number; // the review file's mtime when digested
+  depth: number;
+  moments: DigestMoment[]; // missed-punish tag already added
+  chances: Chance[];
+}
+
+/** Pure: the parts of a review that the profile, trainer and lessons need. */
+export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth">, userColor: Color | null, t = 0): ReviewDigest {
+  const chances = findChances(a.plies, userColor);
+  const missed = new Set(chances.filter((c) => !c.punished).map((c) => c.replyPly));
+  const moments = (a.moments ?? []).map((m) => {
+    const p = a.plies[m.ply - 1];
+    const tags = missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags;
+    return { ...m, tags, bestSan: p?.bestSan ?? null, bestUci: p?.bestUci ?? null };
+  });
+  return { t, depth: a.depth, moments, chances };
+}
+
+const cache: Map<string, Record<string, ReviewDigest>> =
+  ((globalThis as { __blindspotReviewIndex?: Map<string, Record<string, ReviewDigest>> }).__blindspotReviewIndex ??= new Map());
+const inflight = new Map<string, Promise<Record<string, ReviewDigest>>>();
+
+/** gameId -> digest for every review on disk, kept current. Treat the result as read-only. */
+export function loadReviewDigests(username: string): Promise<Record<string, ReviewDigest>> {
+  const key = username.toLowerCase();
+  const running = inflight.get(key);
+  if (running) return running;
+  const job = refresh(username, key).finally(() => inflight.delete(key));
+  inflight.set(key, job);
+  return job;
+}
+
+async function refresh(username: string, key: string): Promise<Record<string, ReviewDigest>> {
+  const index = cache.get(key) ?? (await loadReviewIndex<ReviewDigest>(username));
+  const times = await analysisTimes(username);
+  let changed = false;
+  for (const id of Object.keys(index)) {
+    if (!times.has(id)) { delete index[id]; changed = true; }
+  }
+  for (const [id, t] of times) {
+    if (index[id]?.t === t) continue;
+    const a = await loadAnalysis(username, id);
+    if (!a) continue;
+    const game = await loadGame(username, a.gameId);
+    index[id] = digestReview(a, game?.userColor ?? null, t);
+    changed = true;
+  }
+  cache.set(key, index);
+  if (changed && times.size) await saveReviewIndex(username, index);
+  return index;
+}

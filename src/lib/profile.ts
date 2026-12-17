@@ -3,7 +3,8 @@ import { analyzeGame } from "./analyze";
 import { addChanceStats, emptyChanceStats, findChances, MISSED_PUNISH_TAG } from "./chances";
 import { moveFacts } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
-import { listAnalyzedIds, loadAnalysis, loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
+import { loadReviewDigests } from "./reviewIndex";
+import { loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
 
 export const PROFILE_VERSION = 4;
@@ -19,11 +20,12 @@ export async function analyzeAndTag(
   username: string,
   game: Game,
   onProgress?: (done: number, total: number) => void,
+  opts: { depth?: number; rebuild?: boolean } = {},
 ): Promise<GameAnalysis> {
-  const analysis = await analyzeGame(game, { onProgress });
+  const analysis = await analyzeGame(game, { onProgress, depth: opts.depth });
   analysis.moments = tagMoments(game, analysis);
   await saveAnalysis(username, analysis);
-  await rebuildProfile(username);
+  if (opts.rebuild !== false) await rebuildProfile(username);
   return analysis;
 }
 
@@ -120,19 +122,14 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
   const mistakeTags: Record<string, number> = {};
   const mistakesByPhase: Record<string, number> = {};
   const chances = emptyChanceStats();
-  const colorOf = new Map(games.map((g) => [g.id, g.userColor]));
-  const ids = await listAnalyzedIds(username);
-  for (const id of ids) {
-    const a = await loadAnalysis(username, id);
-    if (!a) continue;
-    const userColor = colorOf.get(a.gameId) ?? null;
-    addChanceStats(chances, findChances(a.plies, userColor));
-    // Reviews saved before the missed-punish tag existed get it here.
-    const missed = missedReplies({ userColor }, a);
-    for (const m of a.moments ?? []) {
+  // The review index has every review's moments (missed-punish tag included) and chances.
+  const digests = await loadReviewDigests(username);
+  const ids = Object.keys(digests);
+  for (const d of Object.values(digests)) {
+    addChanceStats(chances, d.chances);
+    for (const m of d.moments) {
       if (m.classification === "inaccuracy" && m.winLoss < 7) continue; // ignore tiny slips
-      const tags = missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags;
-      for (const t of tags) mistakeTags[t] = (mistakeTags[t] ?? 0) + 1;
+      for (const t of m.tags) mistakeTags[t] = (mistakeTags[t] ?? 0) + 1;
       mistakesByPhase[m.phase] = (mistakesByPhase[m.phase] ?? 0) + 1;
     }
   }

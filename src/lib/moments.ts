@@ -1,7 +1,6 @@
 // The player's reviewed mistakes, as trainable positions (server only: reads the data folder).
-import { listAnalyzedIds, loadAnalysis, loadGame, loadPuzzles, type PuzzleRecord } from "./store";
-import { MISSED_PUNISH_TAG } from "./chances";
-import { missedReplies } from "./profile";
+import { loadReviewDigests } from "./reviewIndex";
+import { loadGame, loadPuzzles, type PuzzleRecord } from "./store";
 import type { Color } from "./types";
 
 export interface MomentPuzzle {
@@ -25,19 +24,15 @@ export interface MomentPuzzle {
 }
 
 export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
-  const ids = await listAnalyzedIds(username);
-  const puzzles = await loadPuzzles(username);
+  const [digests, puzzles] = await Promise.all([loadReviewDigests(username), loadPuzzles(username)]);
   const out: MomentPuzzle[] = [];
-  for (const id of ids) {
-    const analysis = await loadAnalysis(username, id);
-    if (!analysis?.moments?.length) continue;
-    const game = await loadGame(username, analysis.gameId);
+  for (const [id, d] of Object.entries(digests)) {
+    if (!d.moments.length) continue;
+    const game = await loadGame(username, id);
     if (!game) continue;
-    const missed = missedReplies(game, analysis);
-    for (const m of analysis.moments) {
+    for (const m of d.moments) {
       const ply = game.plies[m.ply - 1];
-      const a = analysis.plies[m.ply - 1];
-      if (!ply || !a) continue;
+      if (!ply) continue;
       out.push({
         gameId: game.id,
         ply: m.ply,
@@ -48,10 +43,10 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
         classification: m.classification,
         winLoss: Math.round(m.winLoss),
         phase: m.phase,
-        tags: missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags,
+        tags: m.tags,
         fen: ply.fenBefore,
-        bestSan: a.bestSan,
-        bestUci: a.bestUci ?? null,
+        bestSan: m.bestSan,
+        bestUci: m.bestUci,
         opening: game.opening,
         endTime: game.endTime,
         opponent: (ply.color === "w" ? game.black : game.white).username,

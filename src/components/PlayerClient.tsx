@@ -3,6 +3,7 @@ import Link from "next/link";
 import { accountOf, siteOf, SITE_NAME } from "@/lib/players";
 import { useEffect, useState } from "react";
 import BlindspotTrainer from "./BlindspotTrainer";
+import HistoryReview from "./HistoryReview";
 import ImprovementPlan from "./ImprovementPlan";
 import { REFRESHED, REFRESH_STARTED } from "./RefreshBanner";
 import type { PlayerProfile } from "@/lib/types";
@@ -168,6 +169,7 @@ export default function PlayerClient({ username }: { username: string }) {
                 {batch ? `Analyzing ${batch.done}/${batch.total}…` : "Analyze my 10 most recent unreviewed games"}
               </button>
             )}
+            {username !== "sample_player" && <HistoryReview username={username} onFinished={load} />}
           </Card>
           <Card title="Openings" className="md:col-span-3">
             <table className="w-full text-sm">

@@ -1,4 +1,5 @@
 "use client";
+import { BACKFILL_DEPTH } from "@/lib/backfillPlan";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -725,6 +726,12 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </section>
         )}
 
+        {analysis && analysis.depth <= BACKFILL_DEPTH && !progress && (
+          <p className="text-xs rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-200 px-3 py-2">
+            Quick review (Stockfish depth {analysis.depth}, from the whole-history review): it finds most mistakes, but the best move can be off.{" "}
+            <button className="underline font-semibold" onClick={() => runAnalysis(true)}>Full-depth review</button>
+          </p>
+        )}
         {analysis && <MoveList game={game} analysis={analysis} idx={view.mode === "game" ? idx : -1} onPick={(p) => { stopAnim(); setDemo(null); setQuiz(null); setIdx(p); }} onCoach={(p) => coach(p)} />}
         {analysis && (
           <button className="text-xs text-zinc-500 underline" onClick={() => runAnalysis(true)}>Re-run engine analysis</button>

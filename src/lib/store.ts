@@ -30,7 +30,8 @@ async function readJson<T>(file: string): Promise<T | null> {
 
 async function writeJson(file: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = file + ".tmp";
+  // A unique temp name: two jobs saving the same file at once must not rename each other's temp file.
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data));
   await fs.rename(tmp, file);
 }
@@ -229,4 +230,38 @@ export async function loadLessonTakes<T>(username: string): Promise<Record<strin
 }
 export async function saveLessonTakes(username: string, takes: Record<string, unknown>): Promise<void> {
   await writeJson(path.join(userDir(username), "lesson-takes.json"), takes);
+}
+
+/** Each review's file time, so derived indexes can tell which reviews changed. */
+export async function analysisTimes(username: string): Promise<Map<string, number>> {
+  const dir = path.join(userDir(username), "analysis");
+  let files: string[];
+  try {
+    files = (await fs.readdir(dir)).filter((f) => f.endsWith(".json"));
+  } catch {
+    return new Map();
+  }
+  const out = new Map<string, number>();
+  await Promise.all(files.map(async (f) => {
+    try {
+      out.set(f.slice(0, -5), (await fs.stat(path.join(dir, f))).mtimeMs);
+    } catch { /* removed meanwhile */ }
+  }));
+  return out;
+}
+
+// ---- Review index: a compact digest of every review (reviews are ~130 KB each, thousands of them) ----
+export async function loadReviewIndex<T>(username: string): Promise<Record<string, T>> {
+  return (await readJson<Record<string, T>>(path.join(userDir(username), "review-index.json"))) ?? {};
+}
+export async function saveReviewIndex(username: string, index: Record<string, unknown>): Promise<void> {
+  await writeJson(path.join(userDir(username), "review-index.json"), index);
+}
+
+// ---- Background review of the whole history ----
+export async function loadBackfillStatus<T>(username: string): Promise<T | null> {
+  return readJson<T>(path.join(userDir(username), "backfill.json"));
+}
+export async function saveBackfillStatus(username: string, status: unknown): Promise<void> {
+  await writeJson(path.join(userDir(username), "backfill.json"), status);
 }
