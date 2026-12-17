@@ -9,7 +9,7 @@ import EvalBar from "./EvalBar";
 import EvalGraph from "./EvalGraph";
 import TimeChart from "./TimeChart";
 import type { Classification, Explanation, Game, GameAnalysis } from "@/lib/types";
-import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, pickNextPuzzle, playUci, readNdjson, tacticsShown, whiteWin, type PuzzleInfo } from "@/lib/ui";
+import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, playUci, readNdjson, tacticsShown, whiteWin, type PuzzleInfo } from "@/lib/ui";
 import { isMuted, playSound, setMuted, soundForSan } from "@/lib/sound";
 import type { RepertoireHit } from "@/lib/openings";
 import { findChances } from "@/lib/chances";
@@ -213,8 +213,8 @@ export default function ReviewClient({ username, id }: { username: string; id: s
 
   /** Trainer mode: go straight to the next puzzle that is due. */
   const nextPuzzle = async () => {
-    const list = await fetch(`/api/moments?username=${encodeURIComponent(username)}`).then((r) => r.json());
-    const next = Array.isArray(list) ? pickNextPuzzle(list, moment ? `${id}:${moment}` : undefined) : null;
+    const exclude = moment ? `&exclude=${encodeURIComponent(`${id}:${moment}`)}` : "";
+    const next = await fetch(`/api/moments?username=${encodeURIComponent(username)}&view=next${exclude}`).then((r) => r.json()).catch(() => null);
     if (next) router.push(`/review/${username}/${next.gameId}?ply=${next.ply}&train=1`);
     else router.push(`/player/${username}`);
   };

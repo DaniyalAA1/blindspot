@@ -34,6 +34,13 @@ export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth"
 const cache: Map<string, Record<string, ReviewDigest>> =
   ((globalThis as { __blindspotReviewIndex?: Map<string, Record<string, ReviewDigest>> }).__blindspotReviewIndex ??= new Map());
 const inflight = new Map<string, Promise<Record<string, ReviewDigest>>>();
+const generations: Map<string, number> =
+  ((globalThis as { __blindspotReviewGen?: Map<string, number> }).__blindspotReviewGen ??= new Map());
+
+/** Goes up whenever a player's review index changes, so derived data can be cached until then. */
+export function reviewGeneration(username: string): number {
+  return generations.get(username.toLowerCase()) ?? 0;
+}
 
 /** gameId -> digest for every review on disk, kept current. Treat the result as read-only. */
 export function loadReviewDigests(username: string): Promise<Record<string, ReviewDigest>> {
@@ -61,6 +68,7 @@ async function refresh(username: string, key: string): Promise<Record<string, Re
     changed = true;
   }
   cache.set(key, index);
+  if (changed || !generations.has(key)) generations.set(key, (generations.get(key) ?? 0) + 1);
   if (changed && times.size) await saveReviewIndex(username, index);
   return index;
 }

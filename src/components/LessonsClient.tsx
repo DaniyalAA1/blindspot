@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Board, { type BoardArrow, type BoardBadge } from "./Board";
+import AskCoach from "./AskCoach";
 import TrainRunner from "./TrainRunner";
 import type { LessonExample, LessonsPayload, LessonView } from "@/lib/lessonData";
 import type { Classification } from "@/lib/types";
@@ -159,7 +160,8 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
   username: string; lesson: LessonView; rank: number; step: Step; setStep: (s: Step) => void; onBack: () => void; onNext?: () => void;
 }) {
   const [exIdx, setExIdx] = useState(0);
-  const [line, setLine] = useState<{ kind: "played" | "best"; n: number } | null>(null);
+  // The line on the board: what was played, Stockfish's, or one from "Ask the coach" (uci given).
+  const [line, setLine] = useState<{ kind: "played" | "best" | "ask"; n: number; uci?: string[] } | null>(null);
   const [testDone, setTestDone] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const ex: LessonExample | undefined = l.exampleViews[step === "idea" ? 0 : exIdx];
@@ -193,12 +195,12 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
   let highlights: string[] = [];
   if (ex) {
     if (line) {
-      const uci = (line.kind === "played" ? ex.playedLine : ex.bestLine).slice(0, line.n);
+      const uci = (line.kind === "ask" ? line.uci ?? [] : line.kind === "played" ? ex.playedLine : ex.bestLine).slice(0, line.n);
       const r = playUci(ex.fen, uci);
       fen = r.fen;
       last = r.last;
       const first = uci[0];
-      if (line.n === 1 && first) {
+      if (line.n === 1 && first && line.kind !== "ask") {
         const st = CLASS_STYLE[line.kind === "played" ? classOf(ex.winLoss) : "best"];
         badge = { square: first.slice(2, 4), symbol: st.symbol, color: st.color };
         arrows.push({ from: first.slice(0, 2), to: first.slice(2, 4), color: line.kind === "played" ? "red" : "green" });
@@ -208,7 +210,7 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
       for (const a of ex.arrows) arrows.push({ ...a, color: "blue" });
     }
   }
-  const lineSan = ex && line ? (line.kind === "played" ? ex.playedSan : ex.bestSan2) : [];
+  const lineSan = ex && line && line.kind !== "ask" ? (line.kind === "played" ? ex.playedSan : ex.bestSan2) : [];
 
   const tabs: { id: Step; label: string }[] = [
     { id: "idea", label: "1 · The idea" },
@@ -326,6 +328,10 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
                   <span className="cc-muted">{l.info.principle}</span>
                 </div>
                 <CoachTakeBox key={ex.key} username={username} concept={l.concept} exampleKey={ex.key} />
+                <AskCoach key={`ask-${ex.key}`} tone="cc" username={username} id={ex.gameId} ply={ex.ply} label={`before ${ex.moveLabel}`}
+                  mover={ex.color === "w" ? "White" : "Black"}
+                  shown={line?.kind === "ask" && line.uci ? { uci: line.uci[0], plies: line.n } : null}
+                  onShowLine={(uci, plies) => { stop(); setLine(plies ? { kind: "ask", n: plies, uci } : null); }} />
                 <div className="flex gap-3 pt-1">
                   <button disabled={exIdx === 0} onClick={() => showExample(exIdx - 1)} className="cc-btn-grey px-4 py-2.5 disabled:opacity-40">‹ Previous</button>
                   {exIdx + 1 < l.exampleViews.length

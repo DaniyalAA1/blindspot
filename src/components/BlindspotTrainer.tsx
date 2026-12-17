@@ -1,35 +1,17 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import MiniBoard from "./MiniBoard";
-import type { Classification } from "@/lib/types";
-import { CLASS_STYLE, TAG_HINT, TAG_LABEL, pickNextPuzzle, type PuzzleInfo } from "@/lib/ui";
+import type { MomentSummary, SummaryMoment as Moment } from "@/lib/momentSummary";
+import { CLASS_STYLE, TAG_HINT, TAG_LABEL } from "@/lib/ui";
 
-interface Moment {
-  gameId: string;
-  ply: number;
-  san: string;
-  moveNumber: number;
-  color: "w" | "b";
-  classification: Classification;
-  winLoss: number;
-  phase: string;
-  tags: string[];
-  fen: string;
-  bestSan: string;
-  opening: string;
-  endTime: number;
-  opponent: string;
-  puzzle: PuzzleInfo | null;
-}
-
-const TIME_TAGS = new Set(["rushed", "overthinking", "time-trouble"]);
+const pickRandom = <T,>(xs: T[]): T | undefined => xs[Math.floor(Math.random() * xs.length)];
 
 /** Your own mistakes, grouped by pattern, each one a "find the better move" puzzle. */
 export default function BlindspotTrainer({ username, version }: { username: string; version: number }) {
   const router = useRouter();
-  const [moments, setMoments] = useState<Moment[] | null>(null);
+  const [summary, setSummary] = useState<MomentSummary | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
@@ -41,21 +23,14 @@ export default function BlindspotTrainer({ username, version }: { username: stri
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/moments?username=${encodeURIComponent(username)}`)
+    fetch(`/api/moments?username=${encodeURIComponent(username)}&view=summary`)
       .then((r) => r.json())
-      .then((m) => { if (alive) setMoments(Array.isArray(m) ? m : []); });
+      .then((m) => { if (alive && m && Array.isArray(m.groups)) setSummary(m); });
     return () => { alive = false; };
   }, [username, version]);
 
-  const groups = useMemo(() => {
-    const by: Record<string, Moment[]> = {};
-    for (const m of moments ?? []) for (const t of m.tags) if (!TIME_TAGS.has(t)) (by[t] ??= []).push(m);
-    // "Positional" is the catch-all, so concrete patterns come first.
-    return Object.entries(by).sort((a, b) => (a[0] === "positional" ? 1 : 0) - (b[0] === "positional" ? 1 : 0) || b[1].length - a[1].length);
-  }, [moments]);
-
-  if (!moments) return null;
-  if (!moments.length) {
+  if (!summary) return null;
+  if (!summary.total) {
     return (
       <section className="panel p-5">
         <h2 className="font-display text-xl font-semibold">Train your blindspots</h2>
@@ -64,18 +39,17 @@ export default function BlindspotTrainer({ username, version }: { username: stri
     );
   }
 
-  const active = (tag && groups.some(([t]) => t === tag) ? tag : null) ?? groups[0]?.[0] ?? null;
-  const list = groups.find(([t]) => t === active)?.[1] ?? [];
+  const { groups, fresh, due, mastered, next } = summary;
+  const active = (tag && groups.some((g) => g.tag === tag) ? tag : null) ?? groups[0]?.tag ?? null;
+  const group = groups.find((g) => g.tag === active);
+  const list = group?.top ?? [];
   const href = (m: Moment) => `/review/${username}/${m.gameId}?ply=${m.ply}`;
+  // A random position of the pattern (from a sample the server drew), or of all of them.
   const random = () => {
-    const pool = list.length ? list : moments;
-    const m = pool[Math.floor(Math.random() * pool.length)];
-    router.push(href(m));
+    const pool = group?.sample.length ? group.sample : summary.sample;
+    const m = pickRandom(pool);
+    if (m) router.push(href(m));
   };
-  const fresh = moments.filter((m) => !m.puzzle).length;
-  const due = moments.filter((m) => m.puzzle && m.puzzle.due <= now).length;
-  const mastered = moments.filter((m) => m.puzzle && m.puzzle.streak >= 3).length;
-  const next = pickNextPuzzle(moments, undefined, now);
 
   return (
     <section className="panel relative overflow-hidden p-5 space-y-4 animate-[fadeUp_450ms_80ms_ease-out_both]">
@@ -84,7 +58,7 @@ export default function BlindspotTrainer({ username, version }: { username: stri
       <div className="flex flex-wrap items-center gap-3">
         <div>
           <h2 className="font-display text-2xl font-semibold tracking-tight">Train your blindspots</h2>
-          <p className="text-sm text-zinc-400">{moments.length} positions from your own games</p>
+          <p className="text-sm text-zinc-400">{summary.total} positions from your own games</p>
         </div>
         <div className="flex gap-2 text-xs">
           <Stat n={fresh} label="new" cls="text-zinc-200" />
@@ -103,10 +77,10 @@ export default function BlindspotTrainer({ username, version }: { username: stri
         </div>
       </div>
       <div className="relative flex flex-wrap gap-1.5">
-        {groups.map(([t, ms]) => (
+        {groups.map(({ tag: t, count }) => (
           <button key={t} onClick={() => setTag(t)}
             className={`px-3 py-1 rounded-full text-xs border transition-all ${t === active ? "bg-violet-500 border-violet-400 text-white shadow-md shadow-violet-900/60" : "bg-white/[0.03] border-white/10 text-zinc-300 hover:border-violet-400/50 hover:text-white"}`}>
-            {TAG_LABEL[t] ?? t} <span className="opacity-70">{ms.length}</span>
+            {TAG_LABEL[t] ?? t} <span className="opacity-70">{count}</span>
           </button>
         ))}
       </div>

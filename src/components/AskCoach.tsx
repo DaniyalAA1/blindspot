@@ -7,16 +7,18 @@ const SOURCE: Record<string, string> = { gemini: "Gemini", ollama: "a local mode
 
 // Ask the coach about the position on the board. Stockfish checks every move the question names
 // before the coach answers; the move cards below each answer are the engine's verdicts, not the AI's.
-export default function AskCoach({ username, id, ply, label, mover, useAI, onShowLine, shown }: {
+export default function AskCoach({ username, id, ply, label, mover, useAI = true, onShowLine, shown, tone }: {
   username: string;
   id: string;
   ply: number; // the move about to be played in this position
   label: string; // e.g. "before 12… Bf5"
   mover: string; // "White" | "Black"
-  useAI: boolean;
+  useAI?: boolean;
   onShowLine: (uci: string[], plies: number) => void;
   shown: { uci: string; plies: number } | null; // the line on the board now, if any
+  tone?: "cc"; // the chess.com-like look of the lessons pages
 }) {
+  const cc = tone === "cc";
   // The last entry can be waiting for the coach: the engine's verdicts arrive first (sentences empty).
   const [thread, setThread] = useState<(CoachAnswer & { pending?: boolean })[]>([]);
   const [q, setQ] = useState("");
@@ -52,11 +54,11 @@ export default function AskCoach({ username, id, ply, label, mover, useAI, onSho
   const suggestions = ["Why was the game move a mistake?", "What's the plan here?", "What is Stockfish's move trying to do?"];
 
   return (
-    <section className="panel p-4 space-y-3">
+    <section className={`${cc ? "cc-panel" : "panel"} p-4 space-y-3`}>
       <div className="flex flex-wrap items-baseline gap-2">
-        <h3 className="font-display text-lg font-semibold">Ask the coach</h3>
+        <h3 className={cc ? "text-lg font-extrabold" : "font-display text-lg font-semibold"}>Ask the coach</h3>
         <span className="text-xs text-zinc-500">about the position {label} ({mover} to move)</span>
-        {shown && <button onClick={() => onShowLine([], 0)} className="ml-auto text-xs text-violet-300 hover:text-white">✕ back to game</button>}
+        {shown && <button onClick={() => onShowLine([], 0)} className={`ml-auto text-xs ${cc ? "text-[#81b64c]" : "text-violet-300"} hover:text-white`}>✕ back to the position</button>}
       </div>
 
       {thread.map((t, i) => (
@@ -85,7 +87,7 @@ export default function AskCoach({ username, id, ply, label, mover, useAI, onSho
                           const on = shown?.uci === c.uci && shown.plies === k + 1;
                           return (
                             <button key={k} onClick={() => onShowLine(c.line.uci, k + 1)}
-                              className={`px-1.5 py-0.5 rounded-md font-mono transition-colors ${on ? "bg-violet-500 text-white" : "bg-white/5 hover:bg-white/10"}`}>{m}</button>
+                              className={`px-1.5 py-0.5 rounded-md font-mono transition-colors ${on ? (cc ? "bg-[#81b64c] text-white" : "bg-violet-500 text-white") : "bg-white/5 hover:bg-white/10"}`}>{m}</button>
                           );
                         })}
                       </div>
@@ -114,7 +116,7 @@ export default function AskCoach({ username, id, ply, label, mover, useAI, onSho
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={400} disabled={busy}
           placeholder={busy ? "Checking with Stockfish, then asking the coach…" : 'e.g. "Why not Nd5 here?"'}
           className="flex-1 min-w-0 rounded-lg bg-black/30 border border-white/10 px-3 py-2 text-sm placeholder:text-zinc-500 focus:outline-none focus:border-violet-400/50" />
-        <button disabled={busy || !q.trim()} className="btn-primary px-4 py-2 text-sm disabled:opacity-50">{busy ? "…" : "Ask"}</button>
+        <button disabled={busy || !q.trim()} className={`${cc ? "cc-btn" : "btn-primary"} px-4 py-2 text-sm disabled:opacity-50`}>{busy ? "…" : "Ask"}</button>
       </form>
       {error && <p className="text-xs text-red-400">{error}</p>}
     </section>

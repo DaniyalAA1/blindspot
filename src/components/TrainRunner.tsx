@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import AskCoach from "./AskCoach";
 import { Chess } from "chess.js";
 import Board, { type BoardArrow } from "./Board";
 import { checksAndCaptures } from "@/lib/facts";
@@ -88,7 +89,10 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
   const [checking, setChecking] = useState(false);
   const [showCct, setShowCct] = useState(false);
   const [firstSecs, setFirstSecs] = useState<number | null>(null);
+  const [askLine, setAskLine] = useState<{ uci: string[]; plies: number } | null>(null); // a line from "Ask the coach"
   const finished = stopped !== null;
+  // Positions from the player's reviewed games ("m:<gameId>:<ply>") can be discussed with the coach once answered.
+  const moment = /^m:([A-Za-z0-9_-]+):(\d+)$/.exec(item.id);
 
   useEffect(() => {
     if (!timed || !running || finished) return;
@@ -99,8 +103,8 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
   const cct = useMemo(() => checksAndCaptures(item.fen), [item.fen]);
   const elapsed = running ? Math.max(0, ((stopped ?? now) - started) / 1000) : 0;
   const shownUci = finished && verdict ? (verdict.solved ? verdict.uci : verdict.bestUci) : null;
-  const shown = shownUci ? playUci(item.fen, [shownUci]) : { fen: item.fen, last: null };
-  const arrows: BoardArrow[] = shown.last ? [{ from: shown.last.from, to: shown.last.to, color: "green" }] : [];
+  const shown = askLine ? playUci(item.fen, askLine.uci.slice(0, askLine.plies)) : shownUci ? playUci(item.fen, [shownUci]) : { fen: item.fen, last: null };
+  const arrows: BoardArrow[] = shown.last && !askLine ? [{ from: shown.last.from, to: shown.last.to, color: "green" }] : [];
 
   const onMove = (from: string, to: string, promotion?: string) => {
     if (checking || finished || !running) return false;
@@ -213,6 +217,11 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
                 {item.gameHref && <Link href={item.gameHref} className="px-3 py-1.5 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">{item.source === "opening" ? "Open in the opening lab" : "Open the game"}</Link>}
               </div>
             </div>
+          )}
+          {finished && moment && (
+            <AskCoach username={username} id={moment[1]} ply={Number(moment[2])} label="from your game" mover={item.color === "w" ? "White" : "Black"}
+              shown={askLine ? { uci: askLine.uci[0], plies: askLine.plies } : null}
+              onShowLine={(uci, plies) => setAskLine(plies ? { uci, plies } : null)} />
           )}
         </div>
       </div>

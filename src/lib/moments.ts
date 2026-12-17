@@ -1,7 +1,7 @@
 // The player's reviewed mistakes, as trainable positions (server only: reads the data folder).
-import { loadReviewDigests } from "./reviewIndex";
-import { loadGame, loadPuzzles, type PuzzleRecord } from "./store";
-import type { Color } from "./types";
+import { loadReviewDigests, reviewGeneration } from "./reviewIndex";
+import { loadGame, loadGames, loadPuzzles, type PuzzleRecord } from "./store";
+import type { Classification, Color } from "./types";
 
 export interface MomentPuzzle {
   gameId: string;
@@ -10,7 +10,7 @@ export interface MomentPuzzle {
   uci: string; // the move played
   moveNumber: number;
   color: Color;
-  classification: string;
+  classification: Classification;
   winLoss: number;
   phase: string;
   tags: string[];
@@ -23,9 +23,19 @@ export interface MomentPuzzle {
   puzzle: PuzzleRecord | null;
 }
 
-export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
-  const [digests, puzzles] = await Promise.all([loadReviewDigests(username), loadPuzzles(username)]);
-  const out: MomentPuzzle[] = [];
+// The positions themselves only change when a review does; spaced-repetition state is looked up fresh.
+type Base = Omit<MomentPuzzle, "puzzle">;
+const baseCache: Map<string, { gen: number; games: unknown; list: Base[] }> =
+  ((globalThis as { __blindspotMoments?: Map<string, { gen: number; games: unknown; list: Base[] }> }).__blindspotMoments ??= new Map());
+
+async function baseMoments(username: string): Promise<Base[]> {
+  const digests = await loadReviewDigests(username);
+  const gen = reviewGeneration(username);
+  const games = await loadGames(username); // same array until games.json changes
+  const key = username.toLowerCase();
+  const hit = baseCache.get(key);
+  if (hit && hit.gen === gen && hit.games === games) return hit.list;
+  const list: Base[] = [];
   for (const [id, d] of Object.entries(digests)) {
     if (!d.moments.length) continue;
     const game = await loadGame(username, id);
@@ -33,7 +43,7 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
     for (const m of d.moments) {
       const ply = game.plies[m.ply - 1];
       if (!ply) continue;
-      out.push({
+      list.push({
         gameId: game.id,
         ply: m.ply,
         san: m.san,
@@ -50,9 +60,15 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
         opening: game.opening,
         endTime: game.endTime,
         opponent: (ply.color === "w" ? game.black : game.white).username,
-        puzzle: puzzles[`${game.id}:${m.ply}`] ?? null,
       });
     }
   }
-  return out.sort((a, b) => b.winLoss - a.winLoss);
+  list.sort((a, b) => b.winLoss - a.winLoss);
+  baseCache.set(key, { gen, games, list });
+  return list;
+}
+
+export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
+  const [base, puzzles] = await Promise.all([baseMoments(username), loadPuzzles(username)]);
+  return base.map((m) => ({ ...m, puzzle: puzzles[`${m.gameId}:${m.ply}`] ?? null }));
 }
