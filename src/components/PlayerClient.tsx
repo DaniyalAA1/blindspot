@@ -112,6 +112,7 @@ export default function PlayerClient({ username }: { username: string }) {
         <div className="ml-auto flex gap-2">
           <Link href={`/train/${username}`} className="btn-primary px-4 py-2 text-sm">▶ Today&apos;s training</Link>
           <Link href={`/lessons/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#81b64c] hover:bg-[#a3d160] text-white shadow-[0_3px_0_0_#45753c] transition-colors">🎓 Lessons</Link>
+          <Link href={`/progress/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">📈 Progress</Link>
           <Link href={`/clock/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">⏱ Clock lab</Link>
           <Link href={`/openings/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">♘ Opening lab</Link>
           {username !== "sample_player" && (

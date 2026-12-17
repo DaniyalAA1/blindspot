@@ -28,7 +28,8 @@ const ply = (n: number, winLoss: number, over: Partial<PlyAnalysis> = {}) => ({
 test("a review digest keeps the moments with best moves and tags a missed punishment", () => {
   const plies = [ply(1, 0), ply(2, 30), ply(3, 20)];
   const moments = [{ ply: 3, san: "m3", classification: "blunder" as const, phase: "middlegame", winLoss: 20, tags: ["hanging-piece"] }];
-  const d = digestReview({ plies, moments, depth: 12 }, "w", 123);
+  const d = digestReview({ plies, moments, depth: 12, accuracy: { w: 81.5, b: 70 } }, "w", 123);
+  assert.equal(d.accuracy, 81.5);
   assert.equal(d.t, 123);
   assert.equal(d.depth, 12);
   assert.equal(d.chances.length, 1);

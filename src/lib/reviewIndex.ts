@@ -8,15 +8,19 @@ import type { Color, GameAnalysis } from "./types";
 
 export type DigestMoment = GameAnalysis["moments"][number] & { bestSan: string | null; bestUci: string | null };
 
+export const DIGEST_VERSION = 2;
+
 export interface ReviewDigest {
+  v: number; // DIGEST_VERSION: older digests are rebuilt from their review
   t: number; // the review file's mtime when digested
   depth: number;
   moments: DigestMoment[]; // missed-punish tag already added
   chances: Chance[];
+  accuracy: number | null; // the player's accuracy in this game (null if they weren't playing)
 }
 
 /** Pure: the parts of a review that the profile, trainer and lessons need. */
-export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth">, userColor: Color | null, t = 0): ReviewDigest {
+export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth" | "accuracy">, userColor: Color | null, t = 0): ReviewDigest {
   const chances = findChances(a.plies, userColor);
   const missed = new Set(chances.filter((c) => !c.punished).map((c) => c.replyPly));
   const moments = (a.moments ?? []).map((m) => {
@@ -24,7 +28,7 @@ export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth"
     const tags = missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags;
     return { ...m, tags, bestSan: p?.bestSan ?? null, bestUci: p?.bestUci ?? null };
   });
-  return { t, depth: a.depth, moments, chances };
+  return { v: DIGEST_VERSION, t, depth: a.depth, moments, chances, accuracy: userColor ? a.accuracy?.[userColor] ?? null : null };
 }
 
 const cache: Map<string, Record<string, ReviewDigest>> =
@@ -49,7 +53,7 @@ async function refresh(username: string, key: string): Promise<Record<string, Re
     if (!times.has(id)) { delete index[id]; changed = true; }
   }
   for (const [id, t] of times) {
-    if (index[id]?.t === t) continue;
+    if (index[id]?.t === t && index[id].v === DIGEST_VERSION) continue;
     const a = await loadAnalysis(username, id);
     if (!a) continue;
     const game = await loadGame(username, a.gameId);
