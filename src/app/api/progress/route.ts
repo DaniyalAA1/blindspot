@@ -22,6 +22,10 @@ export async function GET(req: NextRequest) {
   const picked = tc ? all.filter((g) => g.timeClass === tc) : all;
   const months = monthly(picked);
   const comparison = compare(picked);
+  // "When you started" only if the reviews reach back to the player's first games; while the history
+  // review is still running they don't.
+  const firstGame = Math.min(...games.filter((g) => !tc || g.timeClass === tc).map((g) => g.endTime));
+  if (comparison?.label === "when you started" && comparison.then.from > firstGame + 30 * 86_400) comparison.label = "your earliest reviewed games";
   const overall = rates(picked);
 
   // The patterns that cost the most overall, each with its line and its now-vs-then change.

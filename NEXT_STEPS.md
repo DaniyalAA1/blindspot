@@ -160,6 +160,18 @@
   coach's answer after (free Gemini can take a minute when busy). Clicking a move in a line plays it on the board.
   Hidden while "Quiz me first" is asking.
 
+- **Are you improving?** (`progress.ts` tested, `/api/progress`, `/progress/<user>`, `LineChart.tsx`): from the
+  review index (digests now carry the player's accuracy, DIGEST_VERSION 2). Last 90 days vs the same 90 days a
+  year earlier (or the earliest reviewed games), as tiles with an icon + word trend; accuracy and costly mistakes
+  (10+ points) per game by month; small multiples for the top 8 patterns and the 3 phases; time-control filter;
+  hover/keyboard crosshair; a table view. Months with < 5 reviewed games are left out. Linked from the player page.
+- **Ask the coach, round 2**: first answers are saved per position, review and question (`ask-cache.json`, 500
+  max): a repeat is instant (36.9 s -> 11 ms). Also on lesson examples (chess.com look) and on answered trainer
+  positions from your games (Today's training, lesson tests, clock lab), with lines on that page's board.
+- **Scaling for the whole history**: `/api/moments?view=summary` for the player-page trainer (234 KB instead of
+  2.9 MB, constant as reviews grow) and `?view=next` for the review page; built moments cached until the review
+  index changes (`reviewGeneration`).
+
 ## Suggested next steps (in order)
 
 1. **Follow-ups from Lichess and the stress test.**
@@ -168,7 +180,8 @@
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
 2. **After the whole-history review finishes**: check the lessons and plan on thousands of games (ranking,
    recency weighting, example choice), and consider re-reviewing lesson examples at full depth automatically.
-3. **Ask the coach, next:** ask from the lessons and trainer too; cache answers per position and question.
+3. **Ask the coach, next:** follow-up questions are not cached (only first questions); a chat history per
+   position could be kept.
 4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
 
 ## Known limitations
