@@ -18,7 +18,9 @@ export const CATEGORIES: Record<DrillCategory, { title: string; icon: string; bl
 };
 
 /** One trainable position in a deck, with when it happened (for recency weighting). */
-export interface DrillCard { item: TrainItem; endTime: number } // unix seconds
+// endTime: unix seconds. dated: false when endTime is an estimate (an opening habit across many games, a
+// clock-lab position): it still weights the stake, but stays out of the "last 90 days" counts and trends.
+export interface DrillCard { item: TrainItem; endTime: number; dated?: boolean }
 
 export interface DeckInput {
   id: string; // stable: "op:w:Vienna Game", "tac:fork", ...
@@ -42,17 +44,25 @@ export interface DeckStats {
   stake: number; // the same, each mistake halved per half-life of age
   recent: number; // positions from the last 90 days
   recentPoints: number; // points lost in those
+  earlier: number; // positions from the year before the last 90 days
   lastSeen: number; // unix seconds
   masteredShare: number; // 0..1
 }
 
-export interface Deck extends Omit<DeckInput, "cards"> { stats: DeckStats; score: number; preview: { fen: string; color: "w" | "b" } | null }
+export interface Deck extends Omit<DeckInput, "cards"> {
+  stats: DeckStats;
+  score: number;
+  dormant: boolean; // none of it in the last 90 days, though the player has played plenty: ranked lower
+  preview: { fen: string; color: "w" | "b" } | null;
+}
 
 const DAY = 86_400;
 
 export function deckStats(cards: DrillCard[], now = Date.now(), halfLife = HALF_LIFE): DeckStats {
   const nowSec = now / 1000;
   const tried = cards.filter((c) => c.item.puzzle);
+  const dated = cards.filter((c) => c.dated !== false);
+  const recent = dated.filter((c) => c.endTime >= nowSec - RECENT * DAY);
   const mastered = tried.filter((c) => c.item.puzzle!.streak >= 2).length;
   return {
     positions: cards.length,
@@ -63,9 +73,10 @@ export function deckStats(cards: DrillCard[], now = Date.now(), halfLife = HALF_
     solved: tried.filter((c) => c.item.puzzle!.streak > 0).length,
     points: Math.round(cards.reduce((a, c) => a + c.item.cost, 0)) / 100,
     stake: cards.reduce((a, c) => a + c.item.cost * recencyWeight(c.endTime, nowSec, halfLife), 0) / 100,
-    recent: cards.filter((c) => c.endTime >= nowSec - RECENT * DAY).length,
-    recentPoints: Math.round(cards.filter((c) => c.endTime >= nowSec - RECENT * DAY).reduce((a, c) => a + c.item.cost, 0)) / 100,
-    lastSeen: cards.reduce((a, c) => Math.max(a, c.endTime), 0),
+    recent: recent.length,
+    recentPoints: Math.round(recent.reduce((a, c) => a + c.item.cost, 0)) / 100,
+    earlier: dated.filter((c) => c.endTime < nowSec - RECENT * DAY && c.endTime >= nowSec - (RECENT + 365) * DAY).length,
+    lastSeen: dated.reduce((a, c) => Math.max(a, c.endTime), 0),
     masteredShare: cards.length ? mastered / cards.length : 0,
   };
 }
@@ -81,7 +92,11 @@ export function deckScore(s: DeckStats): number {
   return s.stake * (1 - 0.7 * s.masteredShare) * (0.6 + 0.4 * readyShare);
 }
 
-export function rankDecks(inputs: DeckInput[], opts: { now?: number; halfLife?: number; minPositions?: number } = {}): Deck[] {
+/**
+ * opts.recentGames: reviewed games in the last 90 days. With 30 or more, a deck with no positions from that
+ * window is dormant (an opening the player stopped playing, a habit gone quiet) and keeps 30% of its score.
+ */
+export function rankDecks(inputs: DeckInput[], opts: { now?: number; halfLife?: number; minPositions?: number; recentGames?: number } = {}): Deck[] {
   const now = opts.now ?? Date.now();
   const min = opts.minPositions ?? 3;
   return inputs
@@ -89,7 +104,8 @@ export function rankDecks(inputs: DeckInput[], opts: { now?: number; halfLife?: 
     .map(({ cards, ...rest }) => {
       const stats = deckStats(cards, now, opts.halfLife);
       const first = deckOrder(cards, now, opts.halfLife)[0];
-      return { ...rest, stats, score: Math.round(deckScore(stats) * 100) / 100, preview: first ? { fen: first.fen, color: first.color } : null };
+      const dormant = (opts.recentGames ?? 0) >= 30 && stats.recent === 0 && cards.some((c) => c.dated !== false);
+      return { ...rest, stats, dormant, score: Math.round(deckScore(stats) * (dormant ? 0.3 : 1) * 100) / 100, preview: first ? { fen: first.fen, color: first.color } : null };
     })
     .sort((a, b) => b.score - a.score);
 }

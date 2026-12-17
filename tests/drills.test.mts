@@ -74,3 +74,18 @@ test("endgameKind", () => {
   assert.equal(endgameKind("8/5k2/8/2q5/8/8/4PK2/2Q5 w - - 0 1"), "queen");
   assert.equal(endgameKind("8/5k2/8/2n5/8/8/r3PK2/2R5 w - - 0 1"), "mixed");
 });
+
+test("undated cards weight the stake but stay out of recent counts", () => {
+  const s = deckStats([card("a", 20, 10), { ...card("b", 30, 10), dated: false }], NOW);
+  assert.equal(s.recent, 1);
+  assert.equal(s.recentPoints, 0.2);
+  assert.ok(s.stake > 0.45);
+});
+
+test("rankDecks: a deck with nothing in the last 90 days is dormant once the player has recent games", () => {
+  const old = deck("old", [card("a", 60, 200), card("b", 60, 200), card("c", 60, 200)]);
+  const now = deck("now", [card("d", 20, 5), card("e", 20, 5), card("f", 20, 5)]);
+  assert.equal(rankDecks([old, now], { now: NOW, halfLife: 182 })[0].id, "old");
+  const ranked = rankDecks([old, now], { now: NOW, halfLife: 182, recentGames: 50 });
+  assert.deepEqual(ranked.map((d) => [d.id, d.dormant]), [["now", false], ["old", true]]);
+});

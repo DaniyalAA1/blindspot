@@ -14,6 +14,7 @@ export interface PlanItem {
   points: number; // estimated points at stake (for ranking only)
   href: string;
   cta: string;
+  drill?: string; // a drill deck on /drills that trains it (drills.ts deck id)
 }
 
 const TAG_TEXT: Record<string, string> = {
@@ -47,6 +48,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
         points: (l.count * l.winLoss) / 100,
         href: `/openings/${u}?color=${r.color}&opening=${encodeURIComponent(r.family)}`,
         cta: "Drill it",
+        drill: `op:${r.color}:${r.family}`,
       });
     }
   }
@@ -66,6 +68,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       points: ((overall - worst.s) / 100) * worst.o.games * 0.5, // assume half of the gap is fixable
       href: `/openings/${u}?color=${worst.o.color}&opening=${encodeURIComponent(worst.o.name)}`,
       cta: scanned ? "Study it" : "Scan it",
+      drill: `op:${worst.o.color}:${worst.o.name}`,
     });
   }
 
@@ -98,6 +101,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
         points: missedLong.reduce((a, m) => a + m.winLoss, 0) / 100 / 2,
         href: `/clock/${u}`,
         cta: "Spot it fast",
+        drill: "clk:fast",
       });
     }
   }
@@ -112,6 +116,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       points: clock.quietMisses.reduce((a, m) => a + m.winLoss, 0) / 100 / 2,
       href: `/clock/${u}`,
       cta: "Pick a plan",
+      drill: "pos:plan",
     });
   }
 
@@ -125,6 +130,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       points: lesson.points,
       href: `/lessons/${u}`,
       cta: "Start the lesson",
+      drill: `con:${lesson.concept}`,
     });
   } else if (profile.reviewedGames >= 3 && tags[0]) {
     const [t, c] = tags[0];
@@ -156,6 +162,7 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
       points: ch.givenBack / 100,
       href: `/player/${u}?pattern=missed-punish#trainer`,
       cta: "Train it",
+      drill: "con:what-changed",
     });
   }
 

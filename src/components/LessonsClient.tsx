@@ -149,6 +149,7 @@ function Overview({ username, data, onOpen, now }: { username: string; data: Les
               <div className="flex gap-2 mt-auto pt-1">
                 <button onClick={() => onOpen(i)} className="cc-btn flex-1 py-2.5">{l.mastery.tried ? "Continue" : "Start"}</button>
                 {l.items.length > 0 && <button onClick={() => onOpen(i, "test")} className="cc-btn-grey px-4 py-2.5">Test</button>}
+                <Link href={`/drills/${encodeURIComponent(username)}?deck=${encodeURIComponent(`con:${l.concept}`)}`} className="cc-btn-grey px-4 py-2.5" title="Drill every position of this idea from your games">Drill</Link>
               </div>
             </div>
           );

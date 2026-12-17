@@ -9,7 +9,14 @@ import MiniBoard from "./MiniBoard";
 import { REFRESHED } from "./RefreshBanner";
 import TrainRunner from "./TrainRunner";
 import type { DrillSession, DrillsOverview } from "@/lib/drillData";
-import type { Deck, DrillCategory } from "@/lib/drills";
+import type { DrillCategory } from "@/lib/drills";
+
+type Deck = DrillsOverview["decks"][number];
+const TREND: Record<"better" | "worse" | "same", { text: string; cls: string }> = {
+  better: { text: "↘ Fading", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-400/30" },
+  worse: { text: "↗ Happening more", cls: "text-rose-200 bg-rose-500/15 border-rose-400/30" },
+  same: { text: "→ Still happening", cls: "text-amber-200 bg-amber-500/10 border-amber-400/30" },
+};
 
 const SIZES = [5, 10, 20];
 const CAT_TONE: Record<DrillCategory, string> = {
@@ -44,6 +51,7 @@ export default function DrillsClient({ username }: { username: string }) {
   const [data, setData] = useState<DrillsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<DrillSession | null>(null);
+  const [missing, setMissing] = useState(false);
   const [size, setSize] = useState(10);
   const [round, setRound] = useState(0);
   const [openCats, setOpenCats] = useState<Set<DrillCategory>>(new Set());
@@ -63,8 +71,8 @@ export default function DrillsClient({ username }: { username: string }) {
     let alive = true;
     fetch(`/api/drills?username=${encodeURIComponent(username)}&deck=${encodeURIComponent(which)}&size=${size}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive) setSession(d); });
-    return () => { alive = false; setSession(null); };
+      .then((d) => { if (alive) { setSession(d); setMissing(!d); } });
+    return () => { alive = false; setSession(null); setMissing(false); };
   }, [username, which, size, round]);
 
   useEffect(() => {
@@ -110,7 +118,7 @@ export default function DrillsClient({ username }: { username: string }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <button onClick={() => go(null)} className="text-sm text-zinc-400 hover:text-white">← All drills</button>
-              <h1 className="font-display text-3xl font-semibold tracking-tight">{session?.title ?? "Building your drill…"}</h1>
+              <h1 className="font-display text-3xl font-semibold tracking-tight">{session?.title ?? (missing ? "No positions for this drill yet" : "Building your drill…")}</h1>
             </div>
             <div className="flex items-center gap-1 text-sm">
               <span className="text-zinc-500 mr-1">Positions</span>
@@ -120,6 +128,7 @@ export default function DrillsClient({ username }: { username: string }) {
               ))}
             </div>
           </div>
+          {missing && <p className="text-zinc-300">This drill needs at least 3 positions from your reviewed games. Review more games (or let the whole-history review finish), then try again, or pick a deck below.</p>}
           <DeckHints session={session} decks={data?.decks ?? []} />
           {session && session.items.length > 0 && (
             <TrainRunner
@@ -176,7 +185,7 @@ export default function DrillsClient({ username }: { username: string }) {
         </section>
       )}
 
-      {data && !which && data.categories.filter((c) => c.decks).map((c) => {
+      {data && (!which || missing) && data.categories.filter((c) => c.decks).map((c) => {
         const decks = data.decks.filter((d) => d.category === c.key);
         const open = openCats.has(c.key);
         const shown = open ? decks : decks.slice(0, 4);
@@ -240,6 +249,11 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
         )}
         <div className="min-w-0 space-y-1">
           <h3 className="font-semibold leading-tight">{d.icon} {d.title}</h3>
+          {d.dormant && <span className="inline-block text-[11px] px-1.5 py-0.5 rounded border text-zinc-300 bg-white/5 border-white/15" title="None of these in your last 90 days of games: ranked lower">Not lately</span>}
+          {d.trend && !d.dormant && (
+            <span className={`inline-block text-[11px] px-1.5 py-0.5 rounded border ${TREND[d.trend.status].cls}`}
+              title={`Per reviewed game: ${d.trend.recentRate} in the last 90 days vs ${d.trend.earlierRate} in the year before`}>{TREND[d.trend.status].text}</span>
+          )}
           <p className="text-xs text-zinc-400 line-clamp-3">{d.blurb}</p>
         </div>
       </div>

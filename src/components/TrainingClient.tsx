@@ -58,7 +58,8 @@ export default function TrainingClient({ username }: { username: string }) {
           </p>
         </div>
         {p && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+            <Link href={`/drills/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-500/20 border border-rose-400/40 hover:bg-rose-500/30">🎯 Targeted drills</Link>
             <Stat value={p.streakDays ? `🔥 ${p.streakDays}` : "0"} label={p.streakDays === 1 ? "day streak" : "day streak"} />
             <Stat value={String(p.today)} label="trained today" />
           </div>

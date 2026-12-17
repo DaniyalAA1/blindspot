@@ -40,7 +40,10 @@ export default function ImprovementPlan({ username, version }: { username: strin
                 <h3 className="text-sm font-semibold leading-snug">{it.title}</h3>
               </div>
               <p className="text-xs text-zinc-400 leading-relaxed">{it.detail}</p>
-              <Link href={it.href} className="inline-block text-xs font-semibold text-violet-300 hover:text-violet-200">{it.cta} →</Link>
+              <div className="flex flex-wrap gap-x-4">
+                <Link href={it.href} className="inline-block text-xs font-semibold text-violet-300 hover:text-violet-200">{it.cta} →</Link>
+                {it.drill && <Link href={`/drills/${encodeURIComponent(username)}?deck=${encodeURIComponent(it.drill)}`} className="inline-block text-xs font-semibold text-rose-300 hover:text-rose-200">🎯 Targeted drill →</Link>}
+              </div>
             </div>
           </li>
         ))}

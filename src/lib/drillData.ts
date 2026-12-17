@@ -6,6 +6,7 @@ import { tacticMotif, type MotifKind } from "./facts";
 import { factsFor } from "./lessonData";
 import { loadMoments, type MomentPuzzle } from "./moments";
 import { openingFamily } from "./pgn";
+import { trendOf, type Trend } from "./progress";
 import { getProfile } from "./profile";
 import { siteOf } from "./players";
 import { listAnalyzedIds, loadDrillTags, loadGameMap, saveDrillTags } from "./store";
@@ -159,23 +160,23 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
     if (!fam) continue;
     add({ id: `op:${col}:${fam}`, category: "openings", title: `${fam} as ${sideName(col)}`, icon: col === "w" ? "♘" : "♞",
       blurb: `Early mistakes and habits in your ${fam} games`, hint: "Your usual move here costs you. What does Stockfish prefer?", href: item.gameHref ?? undefined },
-    { item, endTime: nowSec - (item.puzzle?.streak ? 180 : 30) * 86_400 });
+    { item, endTime: nowSec - (item.puzzle?.streak ? 180 : 30) * 86_400, dated: false });
   }
 
   const clockAge = (it: TrainItem) => nowSec - 60 * 86_400 * (it.puzzle?.streak ? 2 : 1); // clock report covers recent games
   for (const item of pools.clock) {
     add({ id: "clk:fast", category: "clock", title: "Spot it fast", icon: "⚡", blurb: "Strong moves you thought about for a long time and still missed", hint: "Beat your old think time: checks, captures, threats first.", href: `/clock/${u}` },
-      { item, endTime: clockAge(item) });
+      { item, endTime: clockAge(item), dated: false });
   }
   for (const item of pools.quiet) {
     add({ id: "pos:plan", category: "positional", title: "Pick a plan", icon: "🧭", blurb: "Quiet positions where you spent long and chose a weaker plan", hint: "No tactics here: which move improves your worst piece or fixes a weakness?", href: `/clock/${u}` },
-      { item, endTime: clockAge(item) });
+      { item, endTime: clockAge(item), dated: false });
   }
   return [...decks.values()];
 }
 
 export interface DrillsOverview {
-  decks: Deck[];
+  decks: (Deck & { trend: { status: Trend; recentRate: number; earlierRate: number } | null })[];
   categories: { key: DrillCategory; title: string; icon: string; blurb: string; score: number; decks: number }[];
   totals: { positions: number; due: number; mastered: number };
   reviewedGames: number;
@@ -184,9 +185,16 @@ export interface DrillsOverview {
 
 export async function drillsOverview(username: string): Promise<DrillsOverview> {
   const [inputs, ids, byGame] = await Promise.all([deckInputs(username), listAnalyzedIds(username), loadGameMap(username)]);
-  const decks = rankDecks(inputs);
   const since = Date.now() / 1000 - 90 * 86_400;
-  const recentGames = ids.filter((id) => (byGame.get(id)?.endTime ?? 0) >= since).length;
+  const times = ids.map((id) => byGame.get(id)?.endTime ?? 0);
+  const recentGames = times.filter((t) => t >= since).length;
+  const yearGames = times.filter((t) => t < since && t >= since - 365 * 86_400).length;
+  // Happening less or more: positions per reviewed game, last 90 days vs the year before.
+  const decks = rankDecks(inputs, { recentGames }).map((d) => {
+    if (recentGames < 10 || yearGames < 20 || d.id.startsWith("clk:fast") || d.id === "pos:plan") return { ...d, trend: null };
+    const recentRate = d.stats.recent / recentGames, earlierRate = d.stats.earlier / yearGames;
+    return { ...d, trend: { status: trendOf(earlierRate, recentRate), recentRate: Math.round(recentRate * 100) / 100, earlierRate: Math.round(earlierRate * 100) / 100 } };
+  });
   const categories = (Object.keys(CATEGORIES) as DrillCategory[]).map((key) => {
     const mine = decks.filter((d) => d.category === key);
     return { key, ...CATEGORIES[key], score: Math.round(mine.reduce((a, d) => a + d.score, 0) * 100) / 100, decks: mine.length };
@@ -204,6 +212,12 @@ export async function drillsOverview(username: string): Promise<DrillsOverview> 
   };
 }
 
+async function recentGameCount(username: string): Promise<number> {
+  const [ids, byGame] = await Promise.all([listAnalyzedIds(username), loadGameMap(username)]);
+  const since = Date.now() / 1000 - 90 * 86_400;
+  return ids.filter((id) => (byGame.get(id)?.endTime ?? 0) >= since).length;
+}
+
 export interface DrillSession {
   title: string;
   items: (TrainItem & { deck: string; hint: string })[];
@@ -216,8 +230,8 @@ export interface DrillSession {
  * the player's three highest-ROI decks across all categories, mixed.
  */
 export async function drillSession(username: string, which: string, size = 10): Promise<DrillSession | null> {
-  const inputs = await deckInputs(username);
-  const ranked = rankDecks(inputs);
+  const [inputs, recentGames] = await Promise.all([deckInputs(username), recentGameCount(username)]);
+  const ranked = rankDecks(inputs, { recentGames });
   const byId = new Map(inputs.map((d) => [d.id, d]));
   let pick: Deck[];
   let title: string;
@@ -230,7 +244,8 @@ export async function drillSession(username: string, which: string, size = 10): 
     pick = ranked.filter((d) => d.category === cat).slice(0, 3);
     title = CATEGORIES[cat].title;
   } else {
-    const one = ranked.find((d) => d.id === which);
+    const id = which === "con:clock" ? "clk:pressure" : which; // the clock lesson's positions live in the clock category
+    const one = ranked.find((d) => d.id === id);
     if (!one) return null;
     pick = [one];
     title = one.title;
