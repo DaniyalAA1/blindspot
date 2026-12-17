@@ -90,12 +90,14 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     tc[r === "win" ? "wins" : r === "loss" ? "losses" : "draws"]++;
 
     const family = openingFamily(g.opening);
-    const key = `${g.userColor}|${family}`;
-    const o = openings.get(key) ?? { name: family, variations: {}, color: g.userColor!, games: 0, wins: 0, draws: 0, losses: 0 };
-    o.games++;
-    o.variations[g.opening] = (o.variations[g.opening] ?? 0) + 1;
-    o[r === "win" ? "wins" : r === "loss" ? "losses" : "draws"]++;
-    openings.set(key, o);
+    if (family !== "Unknown opening") { // no ECO data: don't list it as an opening the player chooses
+      const key = `${g.userColor}|${family}`;
+      const o = openings.get(key) ?? { name: family, variations: {}, color: g.userColor!, games: 0, wins: 0, draws: 0, losses: 0 };
+      o.games++;
+      o.variations[g.opening] = (o.variations[g.opening] ?? 0) + 1;
+      o[r === "win" ? "wins" : r === "loss" ? "losses" : "draws"]++;
+      openings.set(key, o);
+    }
 
     const reason = endReason(g);
     if (reason) howGamesEnd[reason] = (howGamesEnd[reason] ?? 0) + 1;
@@ -162,6 +164,7 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     mistakesByPhase,
     chances,
   };
-  await saveProfile(username, profile);
+  // Don't create a data folder for a name with nothing in it (a typo, or a player not imported yet).
+  if (games.length || ids.length) await saveProfile(username, profile);
   return profile;
 }

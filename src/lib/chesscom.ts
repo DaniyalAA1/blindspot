@@ -30,11 +30,16 @@ export async function listArchives(username: string): Promise<string[]> {
   return data.archives ?? [];
 }
 
+// Ratings or results can be missing on old or unusual games; keep the shape the app expects.
+const player = (p: Partial<ChessComGame["white"]> | undefined) => ({
+  username: p?.username ?? "?", rating: Number.isFinite(p?.rating) ? (p!.rating as number) : 0, result: p?.result ?? "",
+});
+
 export function convertGame(g: ChessComGame, username: string): Game | null {
   if (g.rules !== "chess" || !g.pgn) return null;
   const u = username.toLowerCase();
   const userColor: Color | null =
-    g.white.username.toLowerCase() === u ? "w" : g.black.username.toLowerCase() === u ? "b" : null;
+    g.white?.username?.toLowerCase() === u ? "w" : g.black?.username?.toLowerCase() === u ? "b" : null;
   const headers = parseHeaders(g.pgn);
   let plies;
   try {
@@ -51,8 +56,8 @@ export function convertGame(g: ChessComGame, username: string): Game | null {
     timeClass: g.time_class,
     timeControl: g.time_control,
     rated: g.rated,
-    white: g.white,
-    black: g.black,
+    white: player(g.white),
+    black: player(g.black),
     userColor,
     userResult: null,
     opening: openingFromEcoUrl(g.eco ?? headers.ECOUrl),
