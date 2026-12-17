@@ -101,7 +101,7 @@ function momentItem(username: string, m: MomentPuzzle, label: string, hint: stri
 /** Every deck the player's data supports, before ranking. */
 export async function deckInputs(username: string): Promise<DeckInput[]> {
   const u = encodeURIComponent(username);
-  const [moments, pools] = await Promise.all([loadMoments(username), trainingPools(username)]);
+  const [moments, pools, profile] = await Promise.all([loadMoments(username), trainingPools(username), getProfile(username)]);
   const usable = moments.filter((m) => m.winLoss >= 7 && m.bestUci);
   const tags = await tagsFor(username, usable);
   const decks = new Map<string, DeckInput>();
@@ -174,7 +174,9 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
     add({ id: "pos:plan", category: "positional", title: "Pick a plan", icon: "🧭", blurb: "Quiet positions where you spent long and chose a weaker plan", hint: "No tactics here: which move improves your worst piece or fixes a weakness?", href: `/clock/${u}` },
       { item, endTime: clockAge(item), dated: false });
   }
-  return [...decks.values()];
+  // Openings: only the ones the player actually plays (10+ games).
+  const played = new Set(profile.openings.filter((o) => o.games >= 10).map((o) => `op:${o.color}:${o.name}`));
+  return [...decks.values()].filter((d) => d.category !== "openings" || played.has(d.id));
 }
 
 export interface DrillsOverview {
@@ -191,12 +193,10 @@ export interface DrillsOverview {
 }
 
 export async function drillsOverview(username: string): Promise<DrillsOverview> {
-  const [allInputs, ids, byGame, profile, log] = await Promise.all([
+  const [inputs, ids, byGame, profile, log] = await Promise.all([
     deckInputs(username), listAnalyzedIds(username), loadGameMap(username), getProfile(username), loadTrainingLog<LogEntry>(username),
   ]);
-  // Openings: only the ones the player actually plays (10+ games), with their record in them.
   const openingStat = new Map(profile.openings.map((o) => [`op:${o.color}:${o.name}`, o]));
-  const inputs = allInputs.filter((d) => d.category !== "openings" || (openingStat.get(d.id)?.games ?? 0) >= 10);
   const monthAgo = Date.now() - 30 * 86_400_000;
   const tries = new Map<string, boolean>();
   for (const e of log) if (e.t >= monthAgo) tries.set(e.id, e.solved); // latest first try per position
@@ -263,7 +263,7 @@ export async function drillSession(username: string, which: string, size = 10): 
   } else if (which.startsWith("cat:")) {
     const cat = which.slice(4) as DrillCategory;
     if (!CATEGORIES[cat]) return null;
-    pick = ranked.filter((d) => d.category === cat).slice(0, 3);
+    pick = ranked.filter((d) => d.category === cat && d.stats.due).slice(0, 3);
     title = CATEGORIES[cat].title;
   } else {
     const id = which === "con:clock" ? "clk:pressure" : which; // the clock lesson's positions live in the clock category

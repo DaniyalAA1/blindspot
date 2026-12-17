@@ -19,6 +19,7 @@ const TREND: Record<"better" | "worse" | "same", { text: string; cls: string }> 
 };
 
 const SIZES = [5, 10, 20];
+const TIMERS: { secs: number | null; label: string }[] = [{ secs: null, label: "Untimed" }, { secs: 30, label: "30s" }, { secs: 15, label: "15s" }];
 const CAT_TONE: Record<DrillCategory, string> = {
   openings: "from-violet-500/25 to-violet-500/5 border-violet-400/30",
   tactics: "from-rose-500/25 to-rose-500/5 border-rose-400/30",
@@ -53,6 +54,7 @@ export default function DrillsClient({ username }: { username: string }) {
   const [session, setSession] = useState<DrillSession | null>(null);
   const [missing, setMissing] = useState(false);
   const [size, setSize] = useState(10);
+  const [timer, setTimer] = useState<number | null>(null);
   const [round, setRound] = useState(0);
   const [openCats, setOpenCats] = useState<Set<DrillCategory>>(new Set());
   const [version, setVersion] = useState(0);
@@ -120,12 +122,21 @@ export default function DrillsClient({ username }: { username: string }) {
               <button onClick={() => go(null)} className="text-sm text-zinc-400 hover:text-white">← All drills</button>
               <h1 className="font-display text-3xl font-semibold tracking-tight">{session?.title ?? (missing ? "No positions for this drill yet" : "Building your drill…")}</h1>
             </div>
-            <div className="flex items-center gap-1 text-sm">
+            <div className="flex flex-col items-end gap-1.5 text-sm">
+            <div className="flex items-center gap-1" title="Timed: find the move before the clock runs out, like in a game">
+              <span className="text-zinc-500 mr-1">Clock</span>
+              {TIMERS.map((t) => (
+                <button key={t.label} onClick={() => { setTimer(t.secs); setRound((r) => r + 1); }}
+                  className={`px-2.5 py-1 rounded-md border ${timer === t.secs ? "bg-amber-500/25 border-amber-400/50" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>{t.label}</button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
               <span className="text-zinc-500 mr-1">Positions</span>
               {SIZES.map((n) => (
                 <button key={n} onClick={() => { setSize(n); setRound((r) => r + 1); }}
                   className={`px-2.5 py-1 rounded-md border ${size === n ? "bg-violet-500/30 border-violet-400/50" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>{n}</button>
               ))}
+            </div>
             </div>
           </div>
           {missing && <p className="text-zinc-300">This drill needs at least 3 positions from your reviewed games. Review more games (or let the whole-history review finish), then try again, or pick a deck below.</p>}
@@ -135,7 +146,7 @@ export default function DrillsClient({ username }: { username: string }) {
               key={`${which}-${round}`}
               username={username}
               model={session.level?.model}
-              items={session.items}
+              items={timer ? session.items.map((it) => ({ ...it, timeLimit: timer, timeNote: "your drill clock" })) : session.items}
               onFinished={() => setVersion((v) => v + 1)}
               onRestart={() => setRound((r) => r + 1)}
               restartLabel="Another round"

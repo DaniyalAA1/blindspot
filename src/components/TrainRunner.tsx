@@ -181,7 +181,7 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
             </div>
             <h2 className="font-display text-2xl font-semibold tracking-tight">{item.title}</h2>
             <p className="text-sm text-zinc-300">{item.context}</p>
-            {timed && <p className="text-sm text-zinc-400">Find it in under <b className="text-zinc-200">{limit}s</b>, your long-think line for this time control.</p>}
+            {timed && <p className="text-sm text-zinc-400">Find it in under <b className="text-zinc-200">{limit}s</b>, {item.timeNote ?? "your long-think line for this time control"}.</p>}
           </div>
 
           {!verdict && !checking && running && (
@@ -239,7 +239,7 @@ function Summary({ results, onRestart, restartLabel }: { results: TrainResult[];
       <div>
         <h2 className="font-display text-3xl font-semibold tracking-tight">{solved} of {results.length} on the first try</h2>
         <p className="text-sm text-zinc-400 mt-1">
-          {timed.length > 0 && `${timed.filter((r) => r.fast).length} of ${timed.length} timed positions beat your long-think line. `}
+          {timed.length > 0 && `${timed.filter((r) => r.fast).length} of ${timed.length} timed positions solved within the time limit. `}
           {missed.length ? `The ${missed.length} you missed come back tomorrow; the ones you got come back later and later.` : "Clean sweep. These come back in a few days to make sure they stick."}
         </p>
       </div>

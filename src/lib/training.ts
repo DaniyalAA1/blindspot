@@ -21,6 +21,7 @@ export interface TrainItem {
   context: string; // what happened in the player's games, in plain words
   cost: number; // win chance (%) given up in the game(s): biggest first among new positions
   timeLimit: number | null; // seconds, for clock positions
+  timeNote?: string; // what the time limit is ("your long-think line for this time control" when absent)
   gameHref: string | null;
   puzzle: PuzzleState | null;
   choices?: TrainChoice[]; // "pick a plan" positions are multiple choice instead of a move on the board
