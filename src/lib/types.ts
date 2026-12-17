@@ -21,7 +21,7 @@ export interface Ply {
 export interface Game {
   id: string; // chess.com game id (from URL) or a local id
   url: string;
-  source: "chesscom" | "pgn";
+  source: "chesscom" | "lichess" | "pgn";
   endTime: number; // unix seconds
   timeClass: string; // bullet | blitz | rapid | daily
   timeControl: string; // e.g. "300+2"

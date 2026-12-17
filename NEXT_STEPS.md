@@ -115,13 +115,30 @@
   "recurring mistake" item now points at the top lesson (and absorbs the missed-chances item when that is the lesson).
 - **Leak history**: a 12-month chart per leak (repeats vs avoids), computed when the report is served. Fixed: two
   habits at the same position used to share one counter in the 30-day trend; trends are now recomputed on serve.
+- **Stress test + chess.com edge cases** (`tests/chesscom.test.mts`): variants skipped; empty, missing and malformed
+  PGNs; daily games; missing ECO and ratings (now normalized to 0, were undefined); custom start positions; abandon and
+  timeout-vs-insufficient results. Unknown openings are kept out of the opening stats; looking up a player with no
+  data no longer creates a `data/` folder. Every API answers for a 5,971-game player, a 1-game player and an unknown
+  name (single calls 0.02-0.3s). 40 parallel calls during an engine review all succeed, about 3s each, because the
+  server works through them one at a time (60-100ms each).
+- **Lichess import** (`src/lib/lichess.ts`, `players.ts`, `tests/lichess.test.mts`): a third game source through the
+  public export API (clocks, opening names; `since` for incremental sync). Lichess players are stored as
+  `<name>@lichess` (folder, URLs; chess.com players unchanged). Neither site allows `@` in usernames, so keys can't
+  collide. Lichess game ids are case-sensitive, so they're stored lowercase plus a case mask (`abcd1234-5`).
+  Speeds: ultraBullet becomes bullet, classical stays classical, correspondence becomes daily. Draws are told apart
+  from the final position (repetition, 50-move, insufficient material). Skipped: variants, from-position, AI games,
+  aborted or unfinished games. Ratings are kept on Lichess's scale and labelled; the home page has a
+  chess.com/Lichess switch, and the player and review pages name the site.
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
 ## Suggested next steps (in order)
 
-1. **Stress testing and chess.com edge cases** (daily, aborted, Chess960, bots, missing ratings/ECO, no reviews; the
-   lessons API, scans and auto-refresh together on a big history). Then **Lichess import** as a third source.
+1. **Follow-ups from Lichess and the stress test.**
+   - Maia's models are on Lichess's rating scale, but chess.com players pick a model by their chess.com rating, so
+     they get a slightly weaker model than their level. Add a chess.com-to-Lichess conversion before `maiaRating`.
+   - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
+     and they get recomputed later). Serialize those writes.
    - Lessons get sharper with more reviewed games (17 today for itzdenial): background review of more history (step 2).
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
 2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.

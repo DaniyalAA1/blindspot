@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { accountOf, siteOf, SITE_NAME } from "@/lib/players";
 import { useEffect, useState } from "react";
 import BlindspotTrainer from "./BlindspotTrainer";
 import ImprovementPlan from "./ImprovementPlan";
@@ -61,7 +62,7 @@ export default function PlayerClient({ username }: { username: string }) {
   }, [username, version]);
 
   const refresh = async () => {
-    setStatus("Contacting chess.com…");
+    setStatus(`Contacting ${SITE_NAME[siteOf(username)]}…`);
     const res = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username }) });
     if (!res.ok) return setStatus((await res.json()).error);
     await readNdjson(res, (m) => {
@@ -96,9 +97,12 @@ export default function PlayerClient({ username }: { username: string }) {
   return (
     <div className="w-full max-w-6xl mx-auto px-4 py-8 space-y-6">
       <header className="flex flex-wrap items-center gap-4 animate-[fadeUp_400ms_ease-out_both]">
-        <span className="grid place-items-center w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-sky-500 font-display text-2xl font-semibold uppercase shadow-lg shadow-violet-900/40">{username[0]}</span>
+        <span className="grid place-items-center w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-sky-500 font-display text-2xl font-semibold uppercase shadow-lg shadow-violet-900/40">{accountOf(username)[0]}</span>
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight">{username}</h1>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">
+            {accountOf(username)}
+            <span className="ml-2 align-middle text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-white/10 text-zinc-300">{SITE_NAME[siteOf(username)]}</span>
+          </h1>
           <p className="text-sm text-zinc-400">
             {games.length ? `${games.length} games` : "No games yet"}
             {profile ? ` · ${profile.reviewedGames} reviewed` : ""}
@@ -110,7 +114,7 @@ export default function PlayerClient({ username }: { username: string }) {
           <Link href={`/clock/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">⏱ Clock lab</Link>
           <Link href={`/openings/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">♘ Opening lab</Link>
           {username !== "sample_player" && (
-            <button onClick={refresh} className="btn-primary px-4 py-2 text-sm">↻ Sync from chess.com</button>
+            <button onClick={refresh} className="btn-primary px-4 py-2 text-sm">↻ Sync from {SITE_NAME[siteOf(username)]}</button>
           )}
         </div>
       </header>
@@ -208,7 +212,7 @@ export default function PlayerClient({ username }: { username: string }) {
           {opening && <button onClick={() => setOpening("")} className="text-sm px-2.5 py-1 rounded-full bg-violet-500/20 text-violet-100 border border-violet-400/30 hover:bg-violet-500/30">{opening} ✕</button>}
         </div>
         {loadedVersion < 0 && <p className="text-sm text-zinc-400">Loading your games…</p>}
-        {loadedVersion >= 0 && games.length === 0 && <p className="text-sm text-zinc-400">No games stored yet. Sync from chess.com to begin.</p>}
+        {loadedVersion >= 0 && games.length === 0 && <p className="text-sm text-zinc-400">No games stored yet. Sync from {SITE_NAME[siteOf(username)]} to begin.</p>}
         <div className="panel divide-y divide-white/5 overflow-hidden">
           {shown.slice(0, 200).map((g) => {
             const opp = g.userColor === "w" ? g.black : g.white;

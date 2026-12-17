@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { readNdjson } from "@/lib/ui";
 import MiniBoard from "./MiniBoard";
+import { accountOf, playerKey, siteOf, SITE_NAME, type Site } from "@/lib/players";
 
 export default function HomeClient() {
   const router = useRouter();
   const [username, setUsername] = useState("");
+  const [site, setSite] = useState<Site>("chesscom");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<{ players: { username: string; reviewed: number }[]; ai: { provider: string; model: string; ready: boolean }[] } | null>(null);
@@ -21,10 +23,10 @@ export default function HomeClient() {
 
   const importGames = async (e: React.FormEvent) => {
     e.preventDefault();
-    const u = username.trim().toLowerCase();
-    if (!u) return;
+    if (!username.trim()) return;
+    const u = playerKey(username, site);
     setBusy(true);
-    setStatus("Contacting chess.com…");
+    setStatus(`Contacting ${SITE_NAME[site]}…`);
     const res = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: u }) });
     if (!res.ok) {
       setBusy(false);
@@ -40,7 +42,7 @@ export default function HomeClient() {
       if (m.type === "error") setStatus(`Error: ${m.message}`);
     });
     setBusy(false);
-    if (ok) router.push(`/player/${u}`);
+    if (ok) router.push(`/player/${encodeURIComponent(u)}`);
   };
 
   const sample = async () => {
@@ -64,14 +66,19 @@ export default function HomeClient() {
             and your coach turns them into lessons built around how <b className="text-white">you</b> play.
           </p>
           <form onSubmit={importGames} className="flex gap-2 p-1.5 rounded-xl panel max-w-xl focus-within:ring-2 focus-within:ring-violet-500/50 transition-shadow">
-            <span className="pl-3 self-center text-zinc-500">♟</span>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Your chess.com username"
+            <div className="flex self-center rounded-lg bg-white/5 p-0.5 text-xs font-semibold" role="radiogroup" aria-label="Site">
+              {(["chesscom", "lichess"] as Site[]).map((s) => (
+                <button key={s} type="button" role="radio" aria-checked={site === s} onClick={() => setSite(s)}
+                  className={`px-2.5 py-1.5 rounded-md transition-colors ${site === s ? "bg-violet-500 text-white" : "text-zinc-400 hover:text-white"}`}>{SITE_NAME[s]}</button>
+              ))}
+            </div>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={`Your ${SITE_NAME[site]} username`}
               className="flex-1 min-w-0 bg-transparent px-2 py-2 outline-none placeholder:text-zinc-500" />
             <button disabled={busy} className="btn-primary px-5 py-2">{busy ? "Importing…" : "Import my games"}</button>
           </form>
           {status && <p className="text-sm text-zinc-400 animate-pulse">{status}</p>}
           <p className="text-sm text-zinc-500">
-            Imports your full public game history from chess.com. Everything stays on your machine in <code className="text-zinc-400">./data</code>.{" "}
+            Imports your full public game history from chess.com or Lichess. Everything stays on your machine in <code className="text-zinc-400">./data</code>.{" "}
             <button onClick={sample} disabled={busy} className="text-violet-300 hover:text-violet-200 underline underline-offset-4 decoration-violet-500/50">Try a sample Vienna game →</button>
           </p>
 
@@ -80,12 +87,12 @@ export default function HomeClient() {
               <h2 className="text-xs uppercase tracking-[0.14em] text-zinc-500">Continue</h2>
               <div className="flex flex-wrap gap-2">
                 {info.players.filter((p) => p.username !== "sample_player").map((p) => (
-                  <Link key={p.username} href={`/player/${p.username}`}
+                  <Link key={p.username} href={`/player/${encodeURIComponent(p.username)}`}
                     className="group flex items-center gap-3 pl-1.5 pr-4 py-1.5 rounded-xl panel hover:border-violet-400/40 hover:-translate-y-0.5 transition-all">
-                    <span className="grid place-items-center w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600/70 to-sky-600/70 font-display font-semibold uppercase">{p.username[0]}</span>
+                    <span className="grid place-items-center w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600/70 to-sky-600/70 font-display font-semibold uppercase">{accountOf(p.username)[0]}</span>
                     <span>
-                      <span className="block font-semibold leading-tight">{p.username}</span>
-                      <span className="block text-xs text-zinc-500">{p.reviewed} reviewed</span>
+                      <span className="block font-semibold leading-tight">{accountOf(p.username)}</span>
+                      <span className="block text-xs text-zinc-500">{SITE_NAME[siteOf(p.username)]} · {p.reviewed} reviewed</span>
                     </span>
                     <span className="ml-2 text-zinc-500 group-hover:text-violet-300 group-hover:translate-x-0.5 transition-all">→</span>
                   </Link>

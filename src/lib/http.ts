@@ -23,5 +23,6 @@ export function bad(message: string, status = 400): Response {
 export function cleanUsername(u: unknown): string | null {
   if (typeof u !== "string") return null;
   const s = u.trim().toLowerCase();
-  return /^[a-z0-9_-]{2,40}$/.test(s) ? s : null;
+  // A chess.com username, or a Lichess one with the "@lichess" suffix (players.ts).
+  return /^[a-z0-9_-]{2,40}(@lichess)?$/.test(s) ? s : null;
 }

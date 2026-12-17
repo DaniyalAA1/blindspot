@@ -7,10 +7,14 @@ import type { Explanation, Game, GameAnalysis, PlayerProfile, PositionEval } fro
 
 const ROOT = path.join(process.cwd(), "data");
 
-function safe(name: string): string {
-  const s = name.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+// Folder name for a player key: chess.com "name" or Lichess "name@lichess" (players.ts). The suffix is
+// kept as-is so a Lichess account can never share a folder with a chess.com one.
+export function safe(name: string): string {
+  const lower = name.toLowerCase();
+  const lichess = lower.endsWith("@lichess");
+  const s = (lichess ? lower.slice(0, -"@lichess".length) : lower).replace(/[^a-z0-9_-]/g, "");
   if (!s) throw new Error("invalid name");
-  return s;
+  return lichess ? `${s}@lichess` : s;
 }
 
 const userDir = (u: string) => path.join(ROOT, safe(u));
@@ -113,7 +117,7 @@ export async function listPlayers(): Promise<{ username: string; reviewed: numbe
   }
   const out = [];
   for (const d of dirs) {
-    if (!/^[a-z0-9_-]+$/.test(d)) continue;
+    if (!/^[a-z0-9_-]+(@lichess)?$/.test(d)) continue;
     try {
       await fs.access(path.join(ROOT, d, "games.json"));
     } catch {
