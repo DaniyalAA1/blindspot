@@ -33,6 +33,12 @@ export default function BlindspotTrainer({ username, version }: { username: stri
   const [tag, setTag] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
+  // A plan item can open the trainer on one pattern: /player/<user>?pattern=missed-punish#trainer
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get("pattern");
+    if (p) setTag(p); // eslint-disable-line react-hooks/set-state-in-effect -- read once from the URL after mount
+  }, []);
+
   useEffect(() => {
     let alive = true;
     fetch(`/api/moments?username=${encodeURIComponent(username)}`)
@@ -58,7 +64,7 @@ export default function BlindspotTrainer({ username, version }: { username: stri
     );
   }
 
-  const active = tag ?? groups[0]?.[0] ?? null;
+  const active = (tag && groups.some(([t]) => t === tag) ? tag : null) ?? groups[0]?.[0] ?? null;
   const list = groups.find(([t]) => t === active)?.[1] ?? [];
   const href = (m: Moment) => `/review/${username}/${m.gameId}?ply=${m.ply}`;
   const random = () => {

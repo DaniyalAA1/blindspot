@@ -8,7 +8,7 @@ import { scorePct } from "./openings";
 import type { PlayerProfile } from "./types";
 
 export interface PlanItem {
-  kind: "leak" | "opening" | "time" | "pattern" | "scan" | "clock";
+  kind: "leak" | "opening" | "time" | "pattern" | "scan" | "clock" | "chances";
   title: string;
   detail: string;
   points: number; // estimated points at stake (for ranking only)
@@ -126,7 +126,21 @@ export function buildPlan(username: string, profile: PlayerProfile, reports: Ope
     });
   }
 
-  // 5. Big openings nobody has scanned yet.
+  // 5. Opponent mistakes the player let go (from reviewed games).
+  const ch = profile.chances;
+  if (ch && ch.faced >= 5 && ch.missed >= 3 && ch.missed / ch.faced >= 0.25) {
+    items.push({
+      kind: "chances",
+      title: "Punish your opponents' mistakes",
+      detail: `Your opponents made ${ch.faced} mistakes in your ${profile.reviewedGames} reviewed games and you punished ${ch.punished} (${Math.round((ch.punished / ch.faced) * 100)}%)` +
+        `${ch.bigFaced ? `, ${ch.bigPunished} of their ${ch.bigFaced} blunders` : ""}. The ones you let go gave back ${ch.givenBack}% win chance in total.`,
+      points: ch.givenBack / 100,
+      href: `/player/${u}?pattern=missed-punish#trainer`,
+      cta: "Train it",
+    });
+  }
+
+  // 6. Big openings nobody has scanned yet.
   const unscanned = profile.openings.filter((o) => o.games >= 30 && !reports.some((r) => r.color === o.color && r.family === o.name)).slice(0, 2);
   for (const o of unscanned) {
     items.push({

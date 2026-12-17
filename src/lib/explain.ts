@@ -61,7 +61,7 @@ Hard rules, because a wrong explanation is worse than none:
 
 Field guide:
 - headline: one punchy sentence naming the core issue (e.g. "Qxd5 grabs a pawn but leaves your bishop on f4 hanging").
-- whatWentWrong: what the played move allowed, concretely (the opponent's reply and what it wins or achieves).
+- whatWentWrong: what the played move allowed, concretely (the opponent's reply and what it wins or achieves). When "opponentJustErred" is set, the real story is the chance you missed: start by saying their move was a mistake, then that your move let it go.
 - whyBestIsBetter: what the best move does, and why it is better; mention long-term factors if that is where the advantage is.
 - theIdea: the plan or concept behind the best move that applies beyond this exact position.
 - lesson: one transferable habit or rule of thumb, phrased as advice.
@@ -119,6 +119,10 @@ function buildPrompt(game: Game, a: PlyAnalysis, f: MoveFacts, profile: PlayerPr
       piecesLeftHanging: f.played.leftHanging.map((h) => `${NAME[h.piece]} on ${h.square}`),
       wasCapture: f.played.isCapture,
       wasTrade: f.played.isTrade,
+      // The opponent's previous move was a mistake and this move let it go unpunished.
+      opponentJustErred: f.opponentGift
+        ? { theirMove: f.opponentGift.san, winChanceTheyGaveAway: f.opponentGift.winChanceGiven, punishingMove: a.bestSan }
+        : null,
     },
     positionBeforeMove: {
       fen: f.before.fen,
@@ -297,6 +301,10 @@ const IDEAS: Record<string, { idea: string; lesson: string }> = {
     idea: "Your move gave the opponent a forcing reply that wins material.",
     lesson: "Ask \"what is my opponent's most forcing reply?\" before you let go of the piece.",
   },
+  "missed-punish": {
+    idea: "Your opponent's last move was a mistake. Their move changed the position: something became loose, or a forcing line appeared.",
+    lesson: "After every opponent move, ask \"what did that move change, and what does it allow me?\" before you go back to your own plan.",
+  },
   "missed-mate": { idea: "There was a forced checkmate available.", lesson: "When the enemy king is exposed, calculate every check first." },
   "allowed-mate": { idea: "This move allowed a forced mate.", lesson: "When your king is short of defenders, check every enemy check before moving." },
   "premature-trade": {
@@ -341,6 +349,8 @@ export function explainWithRules(game: Game, a: PlyAnalysis, f: MoveFacts, profi
   const { idea, lesson } = IDEAS[mainTag];
 
   const wrong: string[] = [];
+  if (f.opponentGift)
+    wrong.push(`Your opponent's ${f.opponentGift.san} was a mistake that gave you ${f.opponentGift.winChanceGiven}% win chance, and ${f.played.san} let it go.`);
   if (f.played.threatNotes.length) wrong.push(`After ${f.played.san}, ${f.played.threatNotes.join("; ")}.`);
   if (f.played.leftHanging.length)
     wrong.push(`It leaves ${f.played.leftHanging.map((h) => `your ${NAME[h.piece]} on ${h.square}`).join(" and ")} under-defended.`);

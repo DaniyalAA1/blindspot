@@ -1,11 +1,12 @@
 // Everything Blindspot knows about a player, rebuilt from stored games + reviews.
 import { analyzeGame } from "./analyze";
+import { addChanceStats, emptyChanceStats, findChances, MISSED_PUNISH_TAG } from "./chances";
 import { moveFacts } from "./facts";
 import { openingFamily, parseTimeControl } from "./pgn";
 import { listAnalyzedIds, loadAnalysis, loadGames, loadProfile, saveAnalysis, saveProfile } from "./store";
 import type { Game, GameAnalysis, OpeningStat, PlayerProfile } from "./types";
 
-export const PROFILE_VERSION = 3;
+export const PROFILE_VERSION = 4;
 
 /** Load the stored profile, rebuilding it if it was saved by an older version of the app. */
 export async function getProfile(username: string): Promise<PlayerProfile> {
@@ -28,11 +29,18 @@ export async function analyzeAndTag(
 
 export function tagMoments(game: Game, analysis: Omit<GameAnalysis, "moments">): GameAnalysis["moments"] {
   const base = parseTimeControl(game.timeControl)?.base ?? null;
+  const missed = missedReplies(game, analysis);
   return analysis.keyMoments.map((ply) => {
     const f = moveFacts(game.plies[ply - 1], analysis.plies[ply - 1], game.plies[ply], base);
     const a = analysis.plies[ply - 1];
-    return { ply, san: a.san, classification: a.classification, phase: f.phase, winLoss: a.winLoss, tags: f.tags };
+    const tags = missed.has(ply) ? [...f.tags, MISSED_PUNISH_TAG] : f.tags;
+    return { ply, san: a.san, classification: a.classification, phase: f.phase, winLoss: a.winLoss, tags };
   });
+}
+
+/** The player's moves that let an opponent mistake go unpunished. */
+export function missedReplies(game: Pick<Game, "userColor">, analysis: Pick<GameAnalysis, "plies">): Set<number> {
+  return new Set(findChances(analysis.plies, game.userColor).filter((c) => !c.punished).map((c) => c.replyPly));
 }
 
 const HOW: Record<string, string> = {
@@ -109,12 +117,20 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
 
   const mistakeTags: Record<string, number> = {};
   const mistakesByPhase: Record<string, number> = {};
+  const chances = emptyChanceStats();
+  const colorOf = new Map(games.map((g) => [g.id, g.userColor]));
   const ids = await listAnalyzedIds(username);
   for (const id of ids) {
     const a = await loadAnalysis(username, id);
-    for (const m of a?.moments ?? []) {
+    if (!a) continue;
+    const userColor = colorOf.get(a.gameId) ?? null;
+    addChanceStats(chances, findChances(a.plies, userColor));
+    // Reviews saved before the missed-punish tag existed get it here.
+    const missed = missedReplies({ userColor }, a);
+    for (const m of a.moments ?? []) {
       if (m.classification === "inaccuracy" && m.winLoss < 7) continue; // ignore tiny slips
-      for (const t of m.tags) mistakeTags[t] = (mistakeTags[t] ?? 0) + 1;
+      const tags = missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags;
+      for (const t of tags) mistakeTags[t] = (mistakeTags[t] ?? 0) + 1;
       mistakesByPhase[m.phase] = (mistakesByPhase[m.phase] ?? 0) + 1;
     }
   }
@@ -144,6 +160,7 @@ export async function rebuildProfile(username: string): Promise<PlayerProfile> {
     reviewedGames: ids.length,
     mistakeTags,
     mistakesByPhase,
+    chances,
   };
   await saveProfile(username, profile);
   return profile;

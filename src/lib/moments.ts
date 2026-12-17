@@ -1,5 +1,7 @@
 // The player's reviewed mistakes, as trainable positions (server only: reads the data folder).
 import { listAnalyzedIds, loadAnalysis, loadGame, loadPuzzles, type PuzzleRecord } from "./store";
+import { MISSED_PUNISH_TAG } from "./chances";
+import { missedReplies } from "./profile";
 import type { Color } from "./types";
 
 export interface MomentPuzzle {
@@ -30,6 +32,7 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
     if (!analysis?.moments?.length) continue;
     const game = await loadGame(username, analysis.gameId);
     if (!game) continue;
+    const missed = missedReplies(game, analysis);
     for (const m of analysis.moments) {
       const ply = game.plies[m.ply - 1];
       const a = analysis.plies[m.ply - 1];
@@ -43,7 +46,7 @@ export async function loadMoments(username: string): Promise<MomentPuzzle[]> {
         classification: m.classification,
         winLoss: Math.round(m.winLoss),
         phase: m.phase,
-        tags: m.tags,
+        tags: missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags,
         fen: ply.fenBefore,
         bestSan: a.bestSan,
         bestUci: a.bestUci ?? null,

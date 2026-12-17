@@ -88,6 +88,7 @@ export async function readNdjson(res: Response, onMsg: (m: Record<string, unknow
 export const TAG_LABEL: Record<string, string> = {
   "hung-piece": "Hung a piece",
   "missed-tactic": "Missed a tactic",
+  "missed-punish": "Let a mistake go",
   "allowed-tactic": "Allowed a tactic",
   "missed-mate": "Missed mate",
   "allowed-mate": "Allowed mate",
@@ -109,6 +110,7 @@ export const TAG_LABEL: Record<string, string> = {
 export const TAG_HINT: Record<string, string> = {
   "hung-piece": "A piece was left where it could simply be taken.",
   "missed-tactic": "There was a tactic that won material, and it went unplayed.",
+  "missed-punish": "Your opponent had just made a mistake, and your reply let them off the hook.",
   "allowed-tactic": "Your move let the opponent win material with a forcing sequence.",
   "missed-mate": "You had a forced checkmate.",
   "allowed-mate": "Your move allowed a forced checkmate.",

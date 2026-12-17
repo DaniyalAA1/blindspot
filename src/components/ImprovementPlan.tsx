@@ -10,6 +10,7 @@ const ICON: Record<PlanItem["kind"], { icon: string; tint: string }> = {
   pattern: { icon: "◎", tint: "from-violet-500/25 text-violet-200" },
   scan: { icon: "⚙", tint: "from-emerald-500/20 text-emerald-200" },
   clock: { icon: "⚡", tint: "from-amber-500/25 text-amber-200" },
+  chances: { icon: "⚔", tint: "from-orange-500/25 text-orange-200" },
 };
 
 /** "Your highest-ROI fixes": what to work on next, ranked from the player's own data. */

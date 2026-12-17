@@ -1,3 +1,4 @@
+import { findChances, MISSED_PUNISH_TAG } from "@/lib/chances";
 import { explain, aiStatus } from "@/lib/explain";
 import { moveFacts } from "@/lib/facts";
 import { bad, cleanUsername } from "@/lib/http";
@@ -27,6 +28,11 @@ export async function POST(req: Request) {
   }
 
   const facts = moveFacts(game.plies[ply - 1], a, game.plies[ply], parseTimeControl(game.timeControl)?.base ?? null);
+  const chance = findChances(analysis.plies, game.userColor).find((c) => c.replyPly === ply && !c.punished);
+  if (chance) {
+    facts.opponentGift = { san: chance.oppSan, winChanceGiven: chance.gift };
+    if (!facts.tags.includes(MISSED_PUNISH_TAG)) facts.tags.push(MISSED_PUNISH_TAG);
+  }
   const lines = facts.lines.map((l) => ({ label: l.label, san: l.sanLine, uci: l.uciLine, evalCp: l.evalCp, mate: l.mate, notes: l.notes }));
 
   if (useAI) {

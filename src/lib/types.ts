@@ -2,6 +2,8 @@
 // Rule of the codebase: Stockfish decides what is good, our code decides what is
 // true about a position, and Claude only explains facts it is handed.
 
+import type { ChanceStats } from "./chances";
+
 export type Color = "w" | "b";
 
 export interface Ply {
@@ -162,6 +164,8 @@ export interface MoveFacts {
   before: PositionFacts;
   lines: LineOutcome[]; // played line first, then best, then any alternative
   tags: string[]; // pattern tags used for the player profile
+  // Set when the opponent's previous move was a mistake that this move failed to punish (from Stockfish's numbers).
+  opponentGift?: { san: string; winChanceGiven: number };
   timeSpent: number | null;
   clockAfter: number | null;
 }
@@ -224,4 +228,5 @@ export interface PlayerProfile {
   reviewedGames: number;
   mistakeTags: Record<string, number>; // tag -> count across reviewed games
   mistakesByPhase: Record<string, number>;
+  chances: ChanceStats; // opponent mistakes in reviewed games, and how many the player punished
 }

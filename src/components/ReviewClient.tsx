@@ -10,6 +10,7 @@ import type { Classification, Explanation, Game, GameAnalysis } from "@/lib/type
 import { CLASS_STYLE, TAG_LABEL, evalLabel, fmtClock, pickNextPuzzle, playUci, readNdjson, tacticsShown, whiteWin, type PuzzleInfo } from "@/lib/ui";
 import { isMuted, playSound, setMuted, soundForSan } from "@/lib/sound";
 import type { RepertoireHit } from "@/lib/openings";
+import { findChances } from "@/lib/chances";
 
 interface LineView {
   label: "played" | "best" | "alternative";
@@ -388,6 +389,9 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const me = game.userColor === "b" ? game.black : game.white;
   const opp = game.userColor === "b" ? game.white : game.black;
   const mineMoments = analysis?.keyMoments ?? [];
+  const chances = analysis ? findChances(analysis.plies, game.userColor) : [];
+  const punishedCount = chances.filter((c) => c.punished).length;
+  const fmtPly = (ply: number) => { const gp = game.plies[ply - 1]; return `${gp.moveNumber}${gp.color === "w" ? "." : "…"} ${gp.san}`; };
   const a = moment ? analysis?.plies[moment - 1] : null;
   const movePly = moment ? game.plies[moment - 1] : null;
   const momentIdx = moment ? mineMoments.indexOf(moment) : -1;
@@ -591,6 +595,33 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </section>
         )}
 
+        {analysis && chances.length > 0 && (
+          <section>
+            <div className="flex items-baseline justify-between mb-2 gap-3">
+              <h2 className="font-display text-lg font-semibold">Your opponent&apos;s mistakes <span className="text-zinc-500 font-sans text-sm font-normal">{chances.length}</span></h2>
+              <span className="text-sm text-zinc-400">You punished <b className={punishedCount === chances.length ? "text-emerald-400" : "text-zinc-200"}>{punishedCount} of {chances.length}</b></span>
+            </div>
+            <div className="space-y-1.5">
+              {chances.map((c) => (
+                <div key={c.oppPly} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm border ${moment === c.replyPly ? "bg-white/10 border-violet-400/60" : c.punished ? "bg-emerald-950/30 border-emerald-500/15" : "bg-amber-950/30 border-amber-500/20"}`}>
+                  <button className="text-left flex-1 min-w-52" title="Show the position after their mistake"
+                    onClick={() => { stopAnim(); setDemo(null); setQuiz(null); setMoment(null); setIdx(c.oppPly); }}>
+                    <b className="font-mono">{fmtPly(c.oppPly)}</b> gave you <span className="text-emerald-400">+{c.gift}%</span>
+                    {c.punished
+                      ? <> · ✓ you answered <b className="font-mono">{game.plies[c.replyPly - 1].san}</b>{c.givenBack > 0 ? <span className="text-zinc-500"> (kept {c.kept}%)</span> : null}</>
+                      : <> · you played <b className="font-mono">{game.plies[c.replyPly - 1].san}</b> and gave back <span className="text-amber-300">{c.givenBack}%</span></>}
+                  </button>
+                  {!c.punished && (
+                    <button onClick={() => coach(c.replyPly)} className="px-2.5 py-1 rounded-md bg-amber-500/90 hover:bg-amber-400 text-zinc-950 text-xs font-semibold">
+                      Find the punishment
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {moment && a && movePly && (
           <section ref={coachRef} className="panel p-5 space-y-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -601,6 +632,16 @@ export default function ReviewClient({ username, id }: { username: string; id: s
               {!quizActive && !a.isBest && <span className="text-sm text-zinc-400">Best was <b className="text-emerald-400">{a.bestSan}</b></span>}
               <span className="text-sm text-zinc-500">win chance −{a.winLoss}% · {movePly.timeSpent ?? "?"}s spent</span>
             </div>
+
+            {(() => {
+              const c = chances.find((x) => x.replyPly === moment && !x.punished);
+              return c ? (
+                <p className="text-sm rounded-lg px-3 py-2 bg-amber-950/40 border border-amber-500/20 text-amber-100">
+                  Your opponent had just played <b className="font-mono">{fmtPly(c.oppPly)}</b>, a mistake worth <b>+{c.gift}%</b> to you.
+                  {quizActive ? " How do you punish it?" : ` ${a.bestSan} would have cashed in.`}
+                </p>
+              ) : null;
+            })()}
 
             {quizActive && quiz && (
               <QuizCard quiz={quiz} played={movePly.san} onRetry={retry} onReveal={reveal} onNext={training ? nextPuzzle : undefined} />

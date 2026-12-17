@@ -93,6 +93,12 @@
   position gets `learnable` = share of peers who play a good move (cached in `data/<user>/maia.json`); new
   positions are ordered by cost x (0.15 + 0.85 x learnable). Trainer notes after answering: "🎯 A blindspot: 62%
   of players around 1400 find this" or "Hard for your level".
+- **Missed chances** (`src/lib/chances.ts`, tested): every opponent move that gave up 10+ win% is a chance; the
+  player's reply "missed" it if it gave back 5+ points and 40%+ of the gift (Stockfish's numbers only). Review page:
+  "Your opponent's mistakes" with "You punished N of M" and a "Find the punishment" quiz; the coach is handed the
+  opponent's mistake (`MoveFacts.opponentGift`) so the story is the chance missed. Missed replies get the
+  `missed-punish` tag (trainer group "Let a mistake go", added on load for older reviews). Profile `chances`
+  stats (PROFILE_VERSION 4) and a plan item "Punish your opponents' mistakes" (`?pattern=` opens that trainer group).
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
@@ -106,9 +112,7 @@
    Run it in a worker so the UI stays fast.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
    first.
-4. **Opponent mistakes you missed.** Key moments are only your own errors; add "chances you missed" when the
-   opponent blundered and you didn't punish it.
-5. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
+4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
 
 ## Known limitations
 
