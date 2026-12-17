@@ -171,6 +171,13 @@
 - **Scaling for the whole history**: `/api/moments?view=summary` for the player-page trainer (234 KB instead of
   2.9 MB, constant as reviews grow) and `?view=next` for the review page; built moments cached until the review
   index changes (`reviewGeneration`).
+- **Lessons weighted toward now**: each mistake counts half as much per 182 days of age (`recencyWeight`), so a
+  habit fixed long ago sinks below one you still have; points and share stay unweighted. Examples and test order
+  use the same weighting (recent first). Each lesson says "Fading / Happening more / Still happening / Not
+  lately" (last 90 days vs the year before, or all earlier games when that year has < 20 reviewed games) and
+  "Last happened N days ago · N times in the last 90 days". Lesson examples from quick (depth-12) reviews are
+  re-reviewed at full depth in the background (`confirmExamples.ts`, triggered by `/api/lessons`, engine priority
+  "now"); the overview re-loads every 30 s until that's done, and unconfirmed examples are marked.
 
 ## Suggested next steps (in order)
 
@@ -178,8 +185,8 @@
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
      and they get recomputed later). Serialize those writes.
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
-2. **After the whole-history review finishes**: check the lessons and plan on thousands of games (ranking,
-   recency weighting, example choice), and consider re-reviewing lesson examples at full depth automatically.
+2. **After the whole-history review finishes**: look at the lessons on all ~5,900 games (the half-life of 182 days
+   is a guess; check it against the progress page), and add "then vs now" example pairs per lesson.
 3. **Ask the coach, next:** follow-up questions are not cached (only first questions); a chat history per
    position could be kept.
 4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.

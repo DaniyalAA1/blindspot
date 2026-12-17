@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { primaryConcept } from "../src/lib/concepts";
-import { rankLessons, type LessonMoment } from "../src/lib/lessons";
+import { rankLessons, recencyWeight, type LessonMoment } from "../src/lib/lessons";
 
 const NOW = Date.UTC(2026, 11, 16);
 const daysAgo = (d: number) => Math.floor(NOW / 1000) - d * 86_400;
@@ -18,7 +18,7 @@ test("primary concept: material problems first, then board-specific ideas, never
   assert.equal(primaryConcept(["positional"], []), null);
 });
 
-test("lessons are ranked by points at stake, recent games counting double", () => {
+test("lessons are ranked by points at stake, weighted toward recent games", () => {
   const ms = [
     m("loose-pieces", 30, 200), m("loose-pieces", 30, 200), m("loose-pieces", 30, 200), // 0.9 points, all old
     m("blocked-bishop", 20), m("blocked-bishop", 20), m("blocked-bishop", 15, 10, { specific: true }), // 0.55, recent: roi 1.1
@@ -32,11 +32,40 @@ test("lessons are ranked by points at stake, recent games counting double", () =
 });
 
 test("trend and mastery", () => {
-  const reviewed = [...Array(4)].map((_, i) => ({ gameId: `r${i}`, endTime: daysAgo(5) })).concat([...Array(6)].map((_, i) => ({ gameId: `o${i}`, endTime: daysAgo(200) })));
+  const reviewed = [...Array(5)].map((_, i) => ({ gameId: `r${i}`, endTime: daysAgo(5) })).concat([...Array(6)].map((_, i) => ({ gameId: `o${i}`, endTime: daysAgo(200) })));
   const ms = [m("trades", 10, 5, { solved: true }), m("trades", 10, 200, { solved: false }), m("trades", 10, 200), m("trades", 10, 200)];
   const [l] = rankLessons(ms, reviewed, { now: NOW });
-  assert.deepEqual(l.trend, { recentRate: 0.25, earlierRate: 0.5 });
+  assert.deepEqual(l.trend, { recentRate: 0.2, earlierRate: 0.5, earlierLabel: "before that", status: "better" });
   assert.deepEqual(l.mastery, { tried: 2, solved: 1 });
+  assert.equal(l.recentCount, 1);
+  assert.equal(l.lastSeen, daysAgo(5));
+});
+
+test("recency: an old habit you fixed ranks below a smaller one you still have; examples come from recent games", () => {
+  const now = NOW / 1000;
+  assert.equal(recencyWeight(now, now), 1);
+  assert.ok(Math.abs(recencyWeight(daysAgo(182), now) - 0.5) < 1e-9);
+  assert.ok(Math.abs(recencyWeight(daysAgo(364), now) - 0.25) < 1e-9);
+  const old = [...Array(10)].map(() => m("loose-pieces", 20, 700)); // 2.0 points, two years ago
+  const fresh = [...Array(5)].map(() => m("center", 20, 20)); // 1.0 point, this month
+  const ls = rankLessons([...old, ...fresh], [], { now: NOW });
+  assert.deepEqual(ls.map((l) => l.concept), ["center", "loose-pieces"]);
+  assert.ok(ls[1].points > ls[0].points, "points stay unweighted: the lesson still says what it cost in total");
+
+  const ex = [m("trades", 30, 600), m("trades", 25, 400), m("trades", 12, 10), m("trades", 10, 30), m("trades", 9, 20)];
+  const [l] = rankLessons(ex, [], { now: NOW });
+  assert.deepEqual(l.examples, [ex[2].key, ex[3].key, ex[4].key], "a 12% mistake last week beats a 30% one from 2025 as an example");
+});
+
+test("trend compares the last 90 days with the year before when there's enough of it", () => {
+  const reviewed = [
+    ...[...Array(10)].map((_, i) => ({ gameId: `a${i}`, endTime: daysAgo(30) })),
+    ...[...Array(20)].map((_, i) => ({ gameId: `b${i}`, endTime: daysAgo(200) })),
+    ...[...Array(50)].map((_, i) => ({ gameId: `c${i}`, endTime: daysAgo(800) })),
+  ];
+  const ms = [...Array(5)].map(() => m("trades", 10, 30)).concat([...Array(4)].map(() => m("trades", 10, 200)), [...Array(40)].map(() => m("trades", 10, 800)));
+  const [l] = rankLessons(ms, reviewed, { now: NOW });
+  assert.deepEqual(l.trend, { recentRate: 0.5, earlierRate: 0.2, earlierLabel: "the year before", status: "worse" });
 });
 
 test("coach's take: sentences naming moves outside the example's data are caught", async () => {

@@ -8,6 +8,8 @@ import { conceptFacts, hangingPieces, moveFacts, moveIdea, NAME, type ConceptFac
 import { rankLessons, type LessonMoment, type LessonRank } from "./lessons";
 import { loadMoments, type MomentPuzzle } from "./moments";
 import { parseTimeControl } from "./pgn";
+import { BACKFILL_DEPTH } from "./backfillPlan";
+import { confirming } from "./confirmExamples";
 import { listAnalyzedIds, loadAnalysis, loadGame } from "./store";
 import { dueOrder, type TrainItem } from "./training";
 
@@ -31,6 +33,7 @@ export interface LessonExample {
   squares: string[]; // to highlight
   arrows: { from: string; to: string }[];
   gameHref: string;
+  deep: boolean; // its game's review was at full engine depth
 }
 
 export type LessonView = Omit<LessonRank, "examples" | "practice"> & {
@@ -44,6 +47,7 @@ export interface LessonsPayload {
   reviewedGames: number;
   mistakes: number; // reviewed mistakes considered
   lessons: LessonView[];
+  confirming: number; // example games being re-reviewed at full depth right now
 }
 
 const num = (moveNumber: number, color: "w" | "b", san: string) => `${moveNumber}${color === "w" ? "." : "..."}${san}`;
@@ -129,6 +133,7 @@ async function exampleView(username: string, m: MomentPuzzle, concept: ConceptKe
     squares: [...new Set(squares)],
     arrows,
     gameHref: `/review/${encodeURIComponent(username)}/${m.gameId}?ply=${m.ply}`,
+    deep: analysis.depth > BACKFILL_DEPTH,
   };
 }
 
@@ -176,5 +181,10 @@ export async function buildLessons(username: string, max = 6): Promise<LessonsPa
     const { examples: _examples, practice: _practice, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
     return { ...rest, info: CONCEPTS[r.concept], exampleViews, items: dueOrder(items).slice(0, 8), total: items.length };
   }));
-  return { reviewedGames: reviewed.length, mistakes: lm.length, lessons };
+  return { reviewedGames: reviewed.length, mistakes: lm.length, lessons, confirming: confirming(username) };
+}
+
+/** Games behind lesson examples that only have a quick review. */
+export function shallowExampleGames(p: LessonsPayload): string[] {
+  return [...new Set(p.lessons.flatMap((l) => l.exampleViews.filter((e) => !e.deep).map((e) => e.gameId)))];
 }

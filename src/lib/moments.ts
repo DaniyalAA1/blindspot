@@ -20,6 +20,7 @@ export interface MomentPuzzle {
   opening: string;
   endTime: number;
   opponent: string;
+  depth: number; // Stockfish depth of its game's review
   puzzle: PuzzleRecord | null;
 }
 
@@ -60,6 +61,7 @@ async function baseMoments(username: string): Promise<Base[]> {
         opening: game.opening,
         endTime: game.endTime,
         opponent: (ply.color === "w" ? game.black : game.white).username,
+        depth: d.depth,
       });
     }
   }

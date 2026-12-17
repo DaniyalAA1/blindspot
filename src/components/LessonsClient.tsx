@@ -16,6 +16,14 @@ type Step = "idea" | "examples" | "test";
 
 const classOf = (winLoss: number): Classification => (winLoss >= 15 ? "blunder" : winLoss >= 10 ? "mistake" : "inaccuracy");
 const date = (s: number) => new Date(s * 1000).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+function ago(s: number, now: number) {
+  const days = Math.floor((now - s * 1000) / 86_400_000);
+  if (days < 1) return "today";
+  if (days < 2) return "yesterday";
+  if (days < 45) return `${days} days ago`;
+  if (days < 365 * 1.5) return `${Math.round(days / 30)} months ago`;
+  return `${Math.round(days / 365)} years ago`;
+}
 
 export default function LessonsClient({ username }: { username: string }) {
   const [data, setData] = useState<LessonsPayload | null>(null);
@@ -23,15 +31,23 @@ export default function LessonsClient({ username }: { username: string }) {
   const [active, setActive] = useState<number | null>(null);
   const [step, setStep] = useState<Step>("idea");
   const [version, setVersion] = useState(0);
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useEffect(() => {
     let alive = true;
     fetch(`/api/lessons?username=${encodeURIComponent(username)}`)
       .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(new Error(e.error)))))
-      .then((d) => { if (alive) setData(d); })
+      .then((d) => { if (alive) { setData(d); setLoadedAt(Date.now()); } })
       .catch((e) => { if (alive) setError(String(e.message ?? e)); });
     return () => { alive = false; };
   }, [username, version]);
+
+  // Examples being re-checked at full depth: reload the overview once they're likely done.
+  useEffect(() => {
+    if (!data?.confirming || active !== null) return;
+    const t = setTimeout(() => setVersion((v) => v + 1), 30_000);
+    return () => clearTimeout(t);
+  }, [data, active]);
 
   const open = (i: number, s: Step = "idea") => {
     setActive(i);
@@ -45,7 +61,7 @@ export default function LessonsClient({ username }: { username: string }) {
         {error && <p className="text-red-300">{error}</p>}
         {!data && !error && <p className="cc-muted animate-pulse">Finding where your games go wrong…</p>}
         {data && (active === null || !data.lessons[active]
-          ? <Overview username={username} data={data} onOpen={open} />
+          ? <Overview username={username} data={data} onOpen={open} now={loadedAt} />
           : <Lesson key={active} username={username} lesson={data.lessons[active]} rank={active} step={step} setStep={setStep}
               onBack={() => { setActive(null); setVersion((v) => v + 1); }}
               onNext={active + 1 < data.lessons.length ? () => open(active + 1) : undefined} />)}
@@ -56,7 +72,7 @@ export default function LessonsClient({ username }: { username: string }) {
 
 // ---------------------------------------------------------------- overview
 
-function Overview({ username, data, onOpen }: { username: string; data: LessonsPayload; onOpen: (i: number, s?: Step) => void }) {
+function Overview({ username, data, onOpen, now }: { username: string; data: LessonsPayload; onOpen: (i: number, s?: Step) => void; now: number }) {
   if (!data.lessons.length) {
     return (
       <div className="cc-panel p-6 max-w-2xl space-y-3">
@@ -75,8 +91,14 @@ function Overview({ username, data, onOpen }: { username: string; data: LessonsP
           <h1 className="text-3xl font-extrabold mt-1">Your lessons</h1>
           <p className="cc-muted mt-1">
             Built from {data.mistakes} mistakes in your {data.reviewedGames} reviewed games, grouped by the idea behind them and
-            ranked by how many points each one costs you. Start at the top: that&apos;s where a fix is worth the most.
+            ranked by how many points each one costs you now: a mistake counts half as much for every six months since you made
+            it, so habits you&apos;ve already fixed sink. Start at the top: that&apos;s where a fix is worth the most.
           </p>
+          {data.confirming > 0 && (
+            <p className="text-xs cc-muted mt-2 animate-pulse">
+              Re-checking {data.confirming} example game{data.confirming === 1 ? "" : "s"} at full engine depth; this page updates when that&apos;s done.
+            </p>
+          )}
         </div>
         <button onClick={() => onOpen(0)} className="cc-btn px-6 py-3 text-lg">Start lesson 1</button>
       </div>
@@ -111,6 +133,9 @@ function Overview({ username, data, onOpen }: { username: string; data: LessonsP
                 <div className="cc-progress h-2"><div className="h-full bg-[#81b64c]" style={{ width: `${done}%` }} /></div>
               </div>
               {l.trend && <Trend trend={l.trend} />}
+              <p className="text-xs cc-muted">
+                Last happened {ago(l.lastSeen, now)}{l.recentCount ? ` · ${l.recentCount} time${l.recentCount === 1 ? "" : "s"} in the last 90 days` : ""}
+              </p>
               <div className="flex gap-2 mt-auto pt-1">
                 <button onClick={() => onOpen(i)} className="cc-btn flex-1 py-2.5">{l.mastery.tried ? "Continue" : "Start"}</button>
                 {l.items.length > 0 && <button onClick={() => onOpen(i, "test")} className="cc-btn-grey px-4 py-2.5">Test</button>}
@@ -133,11 +158,11 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 }
 
 function Trend({ trend }: { trend: NonNullable<LessonView["trend"]> }) {
-  const better = trend.recentRate < trend.earlierRate * 0.8;
-  const worse = trend.recentRate > trend.earlierRate * 1.2;
+  const { status } = trend;
   return (
-    <p className={`text-xs font-semibold ${better ? "text-[#81b64c]" : worse ? "text-[#fa412d]" : "cc-muted"}`}>
-      {better ? "▼ Happening less lately" : worse ? "▲ Happening more lately" : "● About the same lately"}: {trend.recentRate} per game in the last 60 days, {trend.earlierRate} before.
+    <p className={`text-xs font-semibold ${status === "better" ? "text-[#81b64c]" : status === "worse" ? "text-[#fa412d]" : "cc-muted"}`}>
+      {status === "better" ? "▼ Fading" : status === "worse" ? "▲ Happening more" : trend.recentRate ? "● Still happening" : "● Not lately"}: {trend.recentRate} per game in the last 90 days,
+      {" "}{trend.earlierRate} in {trend.earlierLabel}.
     </p>
   );
 }
@@ -306,7 +331,10 @@ function Lesson({ username, lesson: l, rank, step, setStep, onBack, onNext }: {
             {step === "examples" && ex && (
               <>
                 <div className="flex items-center justify-between">
-                  <div className="text-sm cc-muted">Example {exIdx + 1} of {l.exampleViews.length} · vs {ex.opponent} · {date(ex.date)}</div>
+                  <div className="text-sm cc-muted">
+                    Example {exIdx + 1} of {l.exampleViews.length} · vs {ex.opponent} · {date(ex.date)}
+                    {!ex.deep && <span className="ml-2 text-[11px] text-[#e6912c]" title="This game had the quick history review. It's being re-reviewed at full depth now; the example may change when you come back.">quick review · re-checking</span>}
+                  </div>
                   <Link href={ex.gameHref} className="text-sm text-[#81b64c] hover:underline">Full game review ↗</Link>
                 </div>
                 <Coach title={
