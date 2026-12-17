@@ -132,6 +132,18 @@
 - **Leak trends**: each leak shows how often it was faced and repeated in the last 30 days; the plan drops habits
   already broken (faced 2+ times recently, never repeated).
 
+- **Whole-history review** (`backfill.ts`, `backfillPlan.ts` tested, `/api/backfill`): Stockfish reviews every
+  game of 10+ plies, newest first, at depth 12 (about 10x faster than 16; on 8 games it found 36 of 43 depth-16
+  mistakes and the same best move 86% of the time). One game at a time in the engine child processes, so pages stay
+  fast; progress saved per game in `data/<user>/backfill.json`; pause/resume on the player page; a run cut off by a
+  server restart resumes on the next status poll. Profile rebuilt every 25 games. ~5 hours for 5,900 games.
+  Quick reviews say so on the review page, with a "Full-depth review" button. Training answers are always judged by
+  a live Stockfish search, so a shallow best move never marks an answer wrong.
+- **Review index** (`reviewIndex.ts`, tested): a compact digest of every review (moments with best moves, chances),
+  updated only for review files that changed, in `data/<user>/review-index.json`. The profile and trainer read it
+  instead of thousands of ~130 KB review files (profile rebuild 25 ms). `writeJson` uses unique temp names so two
+  jobs saving the same file can't break each other's rename.
+
 ## Suggested next steps (in order)
 
 1. **Follow-ups from Lichess and the stress test.**
@@ -139,10 +151,9 @@
      they get a slightly weaker model than their level. Add a chess.com-to-Lichess conversion before `maiaRating`.
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
      and they get recomputed later). Serialize those writes.
-   - Lessons get sharper with more reviewed games (17 today for itzdenial): background review of more history (step 2).
    - Leak drills already reach the daily session (Today's training); a separate Practice-queue entry was skipped.
-2. **Background analysis of your whole history** at lower depth, so patterns come from thousands of games, not 11.
-   Run it in a worker so the UI stays fast.
+2. **After the whole-history review finishes**: check the lessons and plan on thousands of games (ranking,
+   recency weighting, example choice), and consider re-reviewing lesson examples at full depth automatically.
 3. **Ask the coach.** A chat on the review page ("why not Nd5 here?"). Every move asked about goes through Stockfish
    first.
 4. **Multi-user later.** Swap `src/lib/store.ts` for SQLite or Postgres, add accounts, move engine work to a queue.
