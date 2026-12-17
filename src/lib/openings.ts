@@ -200,6 +200,7 @@ export interface Leak {
   recent: string[]; // game ids to review
   // The last 30 days: how often the player reached this position and how often they still played the habit.
   trend?: { faced: number; repeated: number; days: number };
+  history?: LeakMonth[]; // last 12 months, attached when the report is served (not stored)
 }
 
 export interface Trouble {
@@ -386,6 +387,37 @@ export function repertoireHits(game: Pick<Game, "userColor" | "plies">, reports:
     });
   }
   return hits;
+}
+
+export interface LeakMonth { month: string; faced: number; repeated: number } // month: "2026-07"
+
+/** For each leak (keyed by key + uci), the last `months` calendar months (UTC, oldest first) of faced / repeated counts. */
+export function leakHistory(games: Game[], report: Pick<OpeningReport, "color" | "leaks">, months = 12, now = Date.now()): Record<string, LeakMonth[]> {
+  const d = new Date(now);
+  const labels: string[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1));
+    labels.push(`${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`);
+  }
+  const index = new Map(labels.map((l, i) => [l, i]));
+  const out: Record<string, LeakMonth[]> = {};
+  for (const l of report.leaks) out[l.key + l.uci] = labels.map((month) => ({ month, faced: 0, repeated: 0 }));
+  const byKey = new Map(report.leaks.map((l) => [l.key, l]));
+  for (const g of games) {
+    if (g.userColor !== report.color) continue;
+    const t = new Date(g.endTime * 1000);
+    const i = index.get(`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`);
+    if (i === undefined) continue;
+    for (const p of g.plies.slice(0, REP_MAX_PLY)) {
+      if (p.color !== report.color) continue;
+      const l = byKey.get(positionKey(p.fenBefore));
+      if (!l) continue;
+      const m = out[l.key + l.uci][i];
+      m.faced++;
+      if (p.uci === l.uci) m.repeated++;
+    }
+  }
+  return out;
 }
 
 /** For each leak, how the player handled its position in recent games (newest data wins over old habits). */

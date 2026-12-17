@@ -1,8 +1,14 @@
 import { bad, cleanUsername, ndjsonStream } from "@/lib/http";
-import { OPENING_REPORT_VERSION, type OpeningReport } from "@/lib/openings";
+import { leakHistory, OPENING_REPORT_VERSION, type OpeningReport } from "@/lib/openings";
 import { scanOpening } from "@/lib/openingScan";
 import { getProfile } from "@/lib/profile";
-import { loadOpeningReport, saveOpeningReport } from "@/lib/store";
+import { loadGames, loadOpeningReport, saveOpeningReport } from "@/lib/store";
+
+/** Month-by-month repeats per leak, from all the player's games (cheap: no engine). */
+async function withHistory(username: string, report: OpeningReport): Promise<OpeningReport> {
+  const history = leakHistory(await loadGames(username), report);
+  return { ...report, leaks: report.leaks.map((l) => ({ ...l, history: history[l.key + l.uci] })) };
+}
 
 // Build (or load) the opening report for one of the player's openings, streaming engine progress.
 export async function POST(req: Request) {
@@ -17,12 +23,12 @@ export async function POST(req: Request) {
   return ndjsonStream(async (send) => {
     const cached = await loadOpeningReport<OpeningReport>(username, color, family);
     if (cached && !body.force && cached.version === OPENING_REPORT_VERSION && cached.games === stat.games) {
-      return send({ type: "done", report: cached });
+      return send({ type: "done", report: await withHistory(username, cached) });
     }
     const report = await scanOpening(username, color, family, (done, total) => send({ type: "progress", done, total }));
     // Keep the coach's notes across rescans when the typical position did not change.
     if (cached?.ideas?.coach && report.ideas && cached.ideas.fen === report.ideas.fen) report.ideas.coach = cached.ideas.coach;
     await saveOpeningReport(username, color, family, report);
-    send({ type: "done", report });
+    send({ type: "done", report: await withHistory(username, report) });
   });
 }

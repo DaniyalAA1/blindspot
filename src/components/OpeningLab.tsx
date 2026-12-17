@@ -549,6 +549,7 @@ function LeakCard({ leak: l, rank, color, username, baseline, onShow, onDrill }:
               : `you still played it ${l.trend.repeated} of ${l.trend.faced} time${l.trend.faced === 1 ? "" : "s"}`}
           </p>
         )}
+        {l.history && l.history.some((m) => m.faced > 0) && <LeakHistoryChart history={l.history} san={l.san} />}
         <div className="flex flex-wrap gap-2 pt-1">
           <button onClick={onDrill} className="px-3 py-1 rounded-lg text-sm bg-violet-500 hover:bg-violet-400 font-semibold">🎯 Drill it</button>
           <button onClick={onShow} className="px-3 py-1 rounded-lg text-sm bg-white/5 border border-white/10 hover:bg-white/10">Show</button>
@@ -675,6 +676,33 @@ function List({ title, items, tint }: { title: string; items: string[]; tint: st
     <div>
       <h4 className={`text-xs uppercase tracking-[0.14em] mb-1 ${tint}`}>{title}</h4>
       <ul className="space-y-1 text-sm text-zinc-200 list-disc pl-5">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+    </div>
+  );
+}
+
+/** Twelve months of one habit: bar height = times you reached the position, red = played the habit, green = avoided it. */
+function LeakHistoryChart({ history, san }: { history: NonNullable<Leak["history"]>; san: string }) {
+  const max = Math.max(1, ...history.map((m) => m.faced));
+  const name = (m: string) => new Date(`${m}-15T00:00:00Z`).toLocaleString("en", { month: "short", timeZone: "UTC" });
+  return (
+    <div className="pt-1">
+      <div className="flex items-end gap-1 h-10" role="img" aria-label={`${san} per month over the last year`}>
+        {history.map((m) => (
+          <div key={m.month} className="flex-1 min-w-2 flex flex-col justify-end h-full" title={`${name(m.month)}: ${m.repeated} of ${m.faced} times you played ${san}`}>
+            {m.faced === 0 ? <div className="h-px bg-white/10" /> : (
+              <>
+                <div className="bg-emerald-400/70 rounded-t-sm" style={{ height: `${((m.faced - m.repeated) / max) * 100}%` }} />
+                <div className={`bg-red-400/80 ${m.faced === m.repeated ? "rounded-t-sm" : ""}`} style={{ height: `${(m.repeated / max) * 100}%` }} />
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between text-[10px] text-zinc-500 mt-0.5">
+        <span>{name(history[0].month)}</span>
+        <span><span className="text-red-300">■</span> played {san} <span className="text-emerald-300 ml-1">■</span> avoided it</span>
+        <span>{name(history[history.length - 1].month)}</span>
+      </div>
     </div>
   );
 }
