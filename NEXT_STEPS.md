@@ -179,7 +179,33 @@
   re-reviewed at full depth in the background (`confirmExamples.ts`, triggered by `/api/lessons`, engine priority
   "now"); the overview re-loads every 30 s until that's done, and unconfirmed examples are marked.
 
+
+### Targeted drills (branch `drills`)
+- **Drills hub** (`/drills/<user>`; `src/lib/drills.ts` tested, `drillData.ts`, `/api/drills`, `DrillsClient.tsx`): every
+  reviewed mistake (7%+ lost), opening habit, Spot-it-fast and Pick-a-plan position is filed into decks by what it
+  trains: **openings** you play (10+ games; early mistakes + opening-lab habits, with games and score),
+  **tactics** by motif (new `tacticMotif` fact, tested: mate, fork, discovered attack, pin, skewer, free material,
+  winning check; plus "punish the mistake"), **threats and blunders**, **positional ideas** (lesson concepts + Pick a
+  plan), **endgames** by material (pawn, rook, minor, queen, rook+minor, queen+more; only real endings, 6 pieces or
+  fewer) and **the clock**. A position can sit in two decks (an opening and a motif); mixes never repeat it.
+- **ROI ranking**: points lost (win% / 100) with each mistake halved per 182 days of age, x (1 - 0.7 x mastered share)
+  x (0.6 + 0.4 x share ready now). A deck with nothing in the last 90 days (with 30+ recent reviewed games) is
+  "Not lately" and keeps 30%. Cards show points per 100 games over the last 90 days, a trend (last 90 days vs the
+  year before, per reviewed game), positions, last seen, and this month's first-try rate.
+- **Sessions**: one deck, a category mix (`cat:<category>`, its top 3), or "top": the three highest-ROI decks, one per
+  category. Drill order: missed-and-due, then new (recent x cost, Maia learnable-first), then due reviews. 5/10/20
+  positions, untimed or 15s/30s per position. Same `TrainRunner`, judge API and spaced repetition as everything else
+  (ids `m:`, `op-`, `tm-`, `qp-`), so a drill counts in Today's training and lessons too.
+- Concept + motif per mistake are cached in `data/<user>/drill-tags.json` (`TAGS_VERSION`): cold build 8-12 s -> ~0.3 s.
+- Links: player page ("🎯 Drills" button and a "Your top drills" card), Today's training, each lesson ("Drill"), and
+  each plan item that has a deck ("🎯 Targeted drill").
+
 ## Suggested next steps (in order)
+
+0. **Drills, next:** a "why" card after each drill answer that names the motif on the board (draw the fork/pin with
+   the existing tactic overlays); "allowed" tactics (the opponent's motif after your move) need the reply from the
+   engine line, which the review digest doesn't keep yet; opening decks could run as line drills (the opening lab's
+   drill mode) instead of single positions; a weekly drill plan (e.g. 3 decks x 10 positions, rotating).
 
 1. **Follow-ups from Lichess and the stress test.**
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,
