@@ -265,3 +265,11 @@ export async function loadBackfillStatus<T>(username: string): Promise<T | null>
 export async function saveBackfillStatus(username: string, status: unknown): Promise<void> {
   await writeJson(path.join(userDir(username), "backfill.json"), status);
 }
+
+// ---- Ask the coach: answers to first questions, keyed by position, review and question ----
+export async function loadAskCache<T>(username: string): Promise<Record<string, T>> {
+  return (await readJson<Record<string, T>>(path.join(userDir(username), "ask-cache.json"))) ?? {};
+}
+export async function saveAskCache(username: string, cache: Record<string, unknown>): Promise<void> {
+  await writeJson(path.join(userDir(username), "ask-cache.json"), cache);
+}

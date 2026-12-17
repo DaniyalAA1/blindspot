@@ -34,6 +34,7 @@ export interface CoachAnswer {
   checked: CheckedMove[]; // the moves the question named, plus the played and best moves for reference
   illegal: string[];
   aiError: string | null;
+  cached?: boolean; // served from the saved answers
 }
 
 export interface Turn { q: string; a: string }

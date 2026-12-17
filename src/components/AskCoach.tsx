@@ -94,7 +94,7 @@ export default function AskCoach({ username, id, ply, label, mover, useAI, onSho
                 })}
               </div>
               {!t.pending && <p className="text-[11px] text-zinc-500">
-                Answer by {SOURCE[t.source] ?? t.source}{t.model ? ` (${t.model})` : ""}. Every move was checked by Stockfish first; position facts come from code.
+                Answer by {SOURCE[t.source] ?? t.source}{t.model ? ` (${t.model})` : ""}{t.cached ? ", saved from when you asked before" : ""}. Every move was checked by Stockfish first; position facts come from code.
                 {t.dropped > 0 && ` ${t.dropped} sentence${t.dropped > 1 ? "s" : ""} naming unchecked moves removed.`}
                 {t.aiError && <span className="block text-amber-400/80">AI coach unavailable: {t.aiError}</span>}
               </p>}

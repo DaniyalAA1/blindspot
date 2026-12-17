@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { movesInQuestion, unverified } from "../src/lib/ask";
+import { askKey, movesInQuestion, unverified } from "../src/lib/ask";
 
 // Italian: 1.e4 e5 2.Nf3 Nc6 3.Bc4, Black to move
 const ITALIAN = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
@@ -39,4 +39,9 @@ test("a coach sentence naming a move that wasn't checked is caught", () => {
   const known = new Set(["Ng4", "h3", "Bf5", "Nxf5"]);
   assert.deepEqual(unverified("Ng4 attacks, and after h3 you retreat.", known), []);
   assert.deepEqual(unverified("Bf5 hangs to Nxf5+, while Qd7 was safer.", known), ["Qd7"]);
+});
+
+test("the saved-answer key ignores case, spacing and end punctuation, but not the review", () => {
+  assert.equal(askKey("g1", 24, 100, "Why not  h6?"), askKey("g1", 24, 100, "why not h6"));
+  assert.notEqual(askKey("g1", 24, 100, "why not h6"), askKey("g1", 24, 200, "why not h6"));
 });

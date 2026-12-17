@@ -47,3 +47,9 @@ export function movesInQuestion(fen: string, question: string, max = 3): { legal
 export function unverified(sentence: string, known: Set<string>): string[] {
   return (sentence.match(PIECE_MOVE) ?? []).map((m) => m.replace(/[+#]/g, "")).filter((m) => !known.has(m));
 }
+
+/** Cache key for a first question: the same position, review and question (case, spacing and end punctuation ignored). */
+export function askKey(gameId: string, ply: number, reviewedAt: number, question: string): string {
+  const q = question.toLowerCase().replace(/\s+/g, " ").trim().replace(/[\s?.!]+$/, "");
+  return `${gameId}:${ply}:${reviewedAt}|${q}`;
+}
