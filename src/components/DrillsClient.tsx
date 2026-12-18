@@ -293,11 +293,18 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
       <div className="mt-auto flex items-center gap-2">
         <button onClick={onDrill} disabled={!s.due} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-40">{s.due ? "▶ Drill" : "All caught up"}</button>
         {d.category === "openings" && d.href
-          ? <Link href={`${d.href}&drill=line`} className="px-2.5 py-1.5 rounded-lg text-xs bg-white/5 border border-white/10 hover:bg-white/10" title="Play your opening as a line: your real opponents' replies, Stockfish judging every move">♟ Play the line</Link>
+          ? <Link href={withParam(d.href, "drill", "line")} className="px-2.5 py-1.5 rounded-lg text-xs bg-white/5 border border-white/10 hover:bg-white/10" title="Play your opening as a line: your real opponents' replies, Stockfish judging every move">♟ Play the line</Link>
           : d.href && <Link href={d.href} className="text-xs text-zinc-400 hover:text-white">Learn →</Link>}
       </div>
     </div>
   );
+}
+
+function withParam(href: string, key: string, value: string) {
+  const [path, query = ""] = href.split("?");
+  const q = new URLSearchParams(query);
+  q.set(key, value);
+  return `${path}?${q}`;
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
