@@ -199,13 +199,28 @@
 - Concept + motif per mistake are cached in `data/<user>/drill-tags.json` (`TAGS_VERSION`): cold build 8-12 s -> ~0.3 s.
 - Links: player page ("🎯 Drills" button and a "Your top drills" card), Today's training, each lesson ("Drill"), and
   each plan item that has a deck ("🎯 Targeted drill").
+- **Why it works** card after each answer: the motif of the answer (fork, pin, skewer, discovered attack, mate, free
+  material, check) named and drawn on the board (`tacticMotif` now returns the tactic/line to draw; `motifs.ts`
+  holds the idea and the habit). For positions from your games, a second tab shows **what your game move allowed**:
+  Stockfish's best reply, drawn. Source: rules.
+- **Allowed-tactic decks** (`alw:<motif>`, under Threats and blunders): your move let them fork / pin / mate / take
+  material. Review digests now keep Stockfish's best reply to each mistake (`DIGEST_VERSION` 3, `replyUci`).
+- **Weekly plan** (`weekOf`, `pickWeekDecks`, `dayDeck`, `nextPlans` in drills.ts, tested): three focus decks in
+  different areas, kept all week in `data/<user>/drill-plan.json`; Mon-Sat rotate (two days each), Sunday mixes all
+  three; next week last week's decks count half, so the plan rotates unless one still dominates. Sessions
+  `?deck=today` / `?deck=week`. Local calendar days.
+- **Opening decks** have "Play the line": the opening lab's line drill, started from `?drill=line`.
+- **Review page, calmer**: the move you're on comes right under the header; the explanation leads with the headline
+  and "Take this with you", the rest behind "Read more"; engine lines behind "Compare the lines"; the 5 biggest key
+  moments with "+N smaller"; opponent mistakes show the ones you missed (punished ones a click away).
+- Mobile: checked every page at 390 px for horizontal overflow (player page buttons wrap, openings table scrolls).
 
 ## Suggested next steps (in order)
 
-0. **Drills, next:** a "why" card after each drill answer that names the motif on the board (draw the fork/pin with
-   the existing tactic overlays); "allowed" tactics (the opponent's motif after your move) need the reply from the
-   engine line, which the review digest doesn't keep yet; opening decks could run as line drills (the opening lab's
-   drill mode) instead of single positions; a weekly drill plan (e.g. 3 decks x 10 positions, rotating).
+0. **Drills, next:** a weekly recap (what improved in last week's three decks); per-motif hints on the board before
+   answering (e.g. pulse the loose piece after 20 s); "allowed" decks could ask for the opponent's reply first ("what
+   does their best move do?") before asking for a safe move; the opening lab doesn't list every family the drills
+   do, so "Play the line" can open the lab's first opening for rare ones.
 
 1. **Follow-ups from Lichess and the stress test.**
    - Two background jobs writing `positions.json` at the same time can drop some cache entries (it's only a cache,

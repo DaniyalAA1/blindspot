@@ -90,7 +90,7 @@ export default function DrillsClient({ username }: { username: string }) {
   }, [router, username]);
 
   const maxScore = data?.decks[0]?.score ?? 1;
-  const top = data ? data.top.map((id) => data.decks.find((d) => d.id === id)!).filter(Boolean) : [];
+  const top = data?.top ? data.top.map((id) => data.decks.find((d) => d.id === id)!).filter(Boolean) : [];
 
   return (
     <div className="w-full max-w-[1400px] mx-auto px-4 py-6 space-y-6">
