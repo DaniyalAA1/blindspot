@@ -113,3 +113,7 @@ moves come from Stockfish, facts from code, and every move it mentions is checke
 - Stockfish 19 NNUE (WASM, single-threaded) in a pool of Node child processes, depth 16, MultiPV 3.
 - Move classification uses lost win-percentage points (Lichess's curve): inaccuracy ≥5, mistake ≥10, blunder ≥15.
 - Accuracy uses Lichess's per-move formula, averaged.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
