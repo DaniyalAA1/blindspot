@@ -249,3 +249,15 @@ test("tacticMotif: mate, fork, discovered, pin, skewer, free piece", async () =>
   // A quiet move is no motif.
   assert.equal(tacticMotif("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", "e1e2"), null);
 });
+
+test("tacticMotif: what to draw on the board", async () => {
+  const { tacticMotif } = await import("../src/lib/facts");
+  const fork = tacticMotif("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7")!;
+  assert.equal(fork.tactic?.kind, "fork");
+  assert.deepEqual([...fork.tactic!.squares].sort(), ["a8", "e8"]);
+  const pin = tacticMotif("4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1", "f1b5")!;
+  assert.equal(pin.tactic?.kind, "pin");
+  assert.equal(pin.tactic?.attacker, "b5");
+  assert.deepEqual(tacticMotif("8/6k1/8/8/3N4/8/1B6/K7 w - - 0 1", "d4b5")!.line, ["b2", "g7"]);
+  assert.deepEqual(tacticMotif("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8")!.line, ["a8", "g8"]);
+});

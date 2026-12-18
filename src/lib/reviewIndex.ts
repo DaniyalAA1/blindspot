@@ -6,9 +6,10 @@ import { findChances, MISSED_PUNISH_TAG, type Chance } from "./chances";
 import { analysisTimes, analysisTimesOf, loadAnalysis, loadGame, loadReviewIndex, saveReviewIndex, takeAnalysisWrites } from "./store";
 import type { Color, GameAnalysis } from "./types";
 
-export type DigestMoment = GameAnalysis["moments"][number] & { bestSan: string | null; bestUci: string | null };
+// replyUci: Stockfish's best reply to the move played (what the mistake allowed), null after the last move.
+export type DigestMoment = GameAnalysis["moments"][number] & { bestSan: string | null; bestUci: string | null; replyUci?: string | null };
 
-export const DIGEST_VERSION = 2;
+export const DIGEST_VERSION = 3; // 3: replyUci
 
 export interface ReviewDigest {
   v: number; // DIGEST_VERSION: older digests are rebuilt from their review
@@ -26,7 +27,7 @@ export function digestReview(a: Pick<GameAnalysis, "plies" | "moments" | "depth"
   const moments = (a.moments ?? []).map((m) => {
     const p = a.plies[m.ply - 1];
     const tags = missed.has(m.ply) && !m.tags.includes(MISSED_PUNISH_TAG) ? [...m.tags, MISSED_PUNISH_TAG] : m.tags;
-    return { ...m, tags, bestSan: p?.bestSan ?? null, bestUci: p?.bestUci ?? null };
+    return { ...m, tags, bestSan: p?.bestSan ?? null, bestUci: p?.bestUci ?? null, replyUci: a.plies[m.ply]?.bestUci ?? null };
   });
   return { v: DIGEST_VERSION, t, depth: a.depth, moments, chances, accuracy: userColor ? a.accuracy?.[userColor] ?? null : null };
 }

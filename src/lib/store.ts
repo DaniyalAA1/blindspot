@@ -312,3 +312,10 @@ export async function loadDrillTags<T>(username: string): Promise<{ v: number; t
 export async function saveDrillTags(username: string, data: { v: number; tags: Record<string, unknown> }): Promise<void> {
   await writeJson(path.join(userDir(username), "drill-tags.json"), data);
 }
+
+export async function loadDrillPlans<T>(username: string): Promise<T[]> {
+  return (await readJson<T[]>(path.join(userDir(username), "drill-plan.json"))) ?? [];
+}
+export async function saveDrillPlans(username: string, plans: unknown[]): Promise<void> {
+  await writeJson(path.join(userDir(username), "drill-plan.json"), plans);
+}

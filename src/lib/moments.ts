@@ -17,6 +17,8 @@ export interface MomentPuzzle {
   fen: string;
   bestSan: string | null;
   bestUci: string | null;
+  afterFen: string | null; // the position after the move played
+  replyUci: string | null; // Stockfish's best reply to it: what the mistake allowed
   opening: string;
   endTime: number;
   opponent: string;
@@ -66,6 +68,8 @@ async function baseMoments(username: string): Promise<Base[]> {
           fen: ply.fenBefore,
           bestSan: m.bestSan,
           bestUci: m.bestUci,
+          afterFen: game.plies[m.ply]?.fenBefore ?? null,
+          replyUci: m.replyUci ?? null,
           opening: game.opening,
           endTime: game.endTime,
           opponent: (ply.color === "w" ? game.black : game.white).username,

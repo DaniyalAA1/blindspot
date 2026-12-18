@@ -97,3 +97,28 @@ test("topDecks: one per category, skipping decks with nothing due", async () => 
   const out = topDecks([d("a", "tactics", 9), d("b", "tactics", 8), d("c", "openings", 7, 0), d("e", "endgame", 6), d("f", "openings", 5), d("g", "clock", 4)]);
   assert.deepEqual(out.map((x) => x.id), ["a", "e", "f"]);
 });
+
+test("weekly plan: Monday week, rotation, last week's decks at half weight", async () => {
+  const { weekOf, pickWeekDecks, dayDeck, nextPlans } = await import("../src/lib/drills");
+  // Local time. 2026-12-17 is a Thursday; its week starts Monday 2026-12-14. A Sunday belongs to the week before it.
+  assert.equal(weekOf(new Date(2026, 11, 17, 12).getTime()), "2026-12-14");
+  assert.equal(weekOf(new Date(2026, 11, 20, 12).getTime()), "2026-12-14");
+  assert.equal(weekOf(new Date(2026, 11, 21, 1).getTime()), "2026-12-21");
+  const d = (id: string, category: "tactics" | "defense" | "endgame" | "openings", score: number) => ({ id, category, score, stats: { due: 5 } });
+  const ranked = [d("a", "tactics", 10), d("b", "defense", 8), d("c", "endgame", 6), d("e", "openings", 5)];
+  assert.deepEqual(pickWeekDecks(ranked), ["a", "b", "c"]);
+  // b and c were last week's: e (5) now beats c (3), while a stays on top since it wasn't drilled.
+  assert.deepEqual(pickWeekDecks(ranked, ["b", "c"]), ["a", "e", "b"]);
+  const plan = { week: "2026-12-14", decks: ["a", "b", "c"] };
+  assert.equal(dayDeck(plan, new Date(2026, 11, 14, 12).getTime()), "a"); // Monday
+  assert.equal(dayDeck(plan, new Date(2026, 11, 17, 12).getTime()), "a"); // Thursday: second round
+  assert.equal(dayDeck(plan, new Date(2026, 11, 19, 12).getTime()), "c"); // Saturday
+  assert.equal(dayDeck(plan, new Date(2026, 11, 20, 12).getTime()), "mix"); // Sunday
+  // The week's plan stays put; a new week is planned once.
+  const now = new Date(2026, 11, 17, 12).getTime();
+  assert.equal(nextPlans([plan], ranked, now).length, 1);
+  const next = nextPlans([plan], ranked, new Date(2026, 11, 22, 12).getTime());
+  assert.deepEqual(next.at(-1), { week: "2026-12-21", decks: ["a", "e", "b"] });
+  // A deck that disappeared (mastered away) forces a re-plan.
+  assert.deepEqual(nextPlans([{ week: "2026-12-14", decks: ["a", "zz"] }], ranked, now).at(-1)!.decks, ["a", "b", "c"]);
+});

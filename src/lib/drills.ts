@@ -178,3 +178,55 @@ export function topDecks<T extends { category: DrillCategory; score: number; sta
   }
   return out;
 }
+
+// ---------- the weekly plan ----------
+// Three focus decks a week, one per area, kept all week so the work adds up. Mon-Sat rotate through them
+// (each gets two days), Sunday mixes all three. Next week the ranking is redone: a deck that was just
+// drilled counts half when choosing, so another weakness gets its turn unless this one still dominates.
+
+export interface WeekPlan { week: string; decks: string[] }
+export const PER_DAY = 10;
+export const WEEK_TARGET = PER_DAY * 2; // first tries per deck per week: its two days
+
+/** A local calendar day as YYYY-MM-DD (the player's day, not UTC's). */
+export function localDay(t = Date.now()): string {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Local midnight at the start of day `i` of the week starting on Monday `week` (YYYY-MM-DD). */
+export function weekDayStart(week: string, i = 0): number {
+  const [y, m, d] = week.split("-").map(Number);
+  return new Date(y, m - 1, d + i).getTime();
+}
+
+/** The Monday (local, YYYY-MM-DD) of the week `now` falls in. */
+export function weekOf(now = Date.now()): string {
+  const d = new Date(now);
+  const back = (d.getDay() + 6) % 7; // days since Monday
+  return localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime());
+}
+
+/** This week's three decks: the top ROI decks in different areas, with last week's at half weight. */
+export function pickWeekDecks<T extends { id: string; category: DrillCategory; score: number; stats: { due: number } }>(ranked: T[], lastWeek: string[] = [], n = 3): string[] {
+  const adjusted = ranked.map((d) => ({ ...d, score: lastWeek.includes(d.id) ? d.score / 2 : d.score })).sort((a, b) => b.score - a.score);
+  return topDecks(adjusted, n).map((d) => d.id);
+}
+
+/** Today's slot: a deck id (Mon-Sat, rotating) or "mix" (Sunday). */
+export function dayDeck(plan: WeekPlan, now = Date.now()): string {
+  const day = (new Date(now).getDay() + 6) % 7; // 0 = Monday
+  if (day === 6 || !plan.decks.length) return "mix";
+  return plan.decks[day % plan.decks.length];
+}
+
+/** Keep this week's plan if there is one; otherwise make one (and keep at most 12 weeks of history). */
+export function nextPlans<T extends { id: string; category: DrillCategory; score: number; stats: { due: number } }>(history: WeekPlan[], ranked: T[], now = Date.now()): WeekPlan[] {
+  const week = weekOf(now);
+  const live = new Set(ranked.map((d) => d.id));
+  const cur = history.find((p) => p.week === week);
+  if (cur && cur.decks.length && cur.decks.every((id) => live.has(id))) return history;
+  const last = [...history].filter((p) => p.week < week).sort((a, b) => b.week.localeCompare(a.week))[0];
+  const plan = { week, decks: pickWeekDecks(ranked, last?.decks ?? []) };
+  return [...history.filter((p) => p.week !== week), plan].sort((a, b) => a.week.localeCompare(b.week)).slice(-12);
+}

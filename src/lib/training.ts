@@ -29,6 +29,7 @@ export interface TrainItem {
   // Maia: share of players at the player's level who would play one of the good moves (0..1), or null if unknown.
   learnable: number | null;
   playedUci?: string; // what the player chose in the game
+  replyUci?: string; // Stockfish's best reply to the game move: what the mistake allowed
 }
 
 /**

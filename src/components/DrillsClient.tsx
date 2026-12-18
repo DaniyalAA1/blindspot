@@ -9,7 +9,7 @@ import MiniBoard from "./MiniBoard";
 import { REFRESHED } from "./RefreshBanner";
 import TrainRunner from "./TrainRunner";
 import type { DrillSession, DrillsOverview } from "@/lib/drillData";
-import type { DrillCategory } from "@/lib/drills";
+import { localDay, weekDayStart, type DrillCategory } from "@/lib/drills";
 
 type Deck = DrillsOverview["decks"][number];
 const TREND: Record<"better" | "worse" | "same", { text: string; cls: string }> = {
@@ -189,6 +189,8 @@ export default function DrillsClient({ username }: { username: string }) {
         </section>
       )}
 
+      {data && !which && data.week && <WeekPlanCard week={data.week} decks={data.decks} onGo={go} />}
+
       {data && !data.decks.length && (
         <section className="panel p-6 space-y-2 max-w-2xl">
           <h2 className="font-display text-2xl font-semibold">No drills yet</h2>
@@ -290,9 +292,73 @@ function DeckCard({ deck: d, maxScore, recentGames, onDrill }: { deck: Deck; max
       </div>
       <div className="mt-auto flex items-center gap-2">
         <button onClick={onDrill} disabled={!s.due} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-40">{s.due ? "▶ Drill" : "All caught up"}</button>
-        {d.href && <Link href={d.href} className="text-xs text-zinc-400 hover:text-white">Learn →</Link>}
+        {d.category === "openings" && d.href
+          ? <Link href={`${d.href}&drill=line`} className="px-2.5 py-1.5 rounded-lg text-xs bg-white/5 border border-white/10 hover:bg-white/10" title="Play your opening as a line: your real opponents' replies, Stockfish judging every move">♟ Play the line</Link>
+          : d.href && <Link href={d.href} className="text-xs text-zinc-400 hover:text-white">Learn →</Link>}
       </div>
     </div>
+  );
+}
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** This week's plan: three focus decks, rotating Mon-Sat, all three mixed on Sunday. */
+function WeekPlanCard({ week, decks, onGo }: { week: NonNullable<DrillsOverview["week"]>; decks: Deck[]; onGo: (deck: string) => void }) {
+  const byId = new Map(decks.map((d) => [d.id, d]));
+  const todayIso = localDay();
+  const todayDeck = week.today === "mix" ? null : byId.get(week.today);
+  const doneToday = week.days.find((d) => d.date === todayIso)?.n ?? 0;
+  const total = week.decks.reduce((a, d) => a + Math.min(d.done, d.target), 0);
+  const target = week.decks.reduce((a, d) => a + d.target, 0);
+  return (
+    <section className="panel p-5 space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="text-xs uppercase tracking-wider text-zinc-400">Week of {new Date(weekDayStart(week.week)).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>
+          <h2 className="font-display text-2xl font-semibold tracking-tight">This week&apos;s plan</h2>
+          <p className="text-sm text-zinc-400 max-w-xl">Three focus areas, {week.perDay} positions a day. Each one gets two days; Sunday mixes all three. Next week the plan rotates to your next-biggest weaknesses.</p>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <button onClick={() => onGo("today")} className="btn-primary px-5 py-2.5">
+            ▶ {doneToday >= week.perDay ? "Another round" : "Today's drill"}: {todayDeck ? `${todayDeck.icon} ${todayDeck.title}` : "all three"}
+          </button>
+          <span className="text-xs text-zinc-400 tabular-nums">{doneToday >= week.perDay ? `✓ Done today (${doneToday})` : `${doneToday} of ${week.perDay} today`} · {total}/{target} this week</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {week.days.map((day, i) => {
+          const d = day.deck === "mix" ? null : byId.get(day.deck);
+          const isToday = day.date === todayIso;
+          const past = day.date < todayIso;
+          const done = day.n >= week.perDay;
+          return (
+            <button key={day.date} onClick={() => onGo(day.deck === "mix" ? "week" : day.deck)} title={`${DAY_NAMES[i]}: ${d ? d.title : "all three"}${day.n ? ` · ${day.n} done` : ""}`}
+              className={`rounded-lg border px-1 py-2 text-center transition-colors ${isToday ? "border-violet-400/70 bg-violet-500/20" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"} ${past && !done ? "opacity-60" : ""}`}>
+              <div className="text-[11px] uppercase tracking-wider text-zinc-400">{DAY_NAMES[i]}</div>
+              <div className="text-xl leading-tight my-0.5">{d ? d.icon : "🔀"}</div>
+              <div className={`text-[11px] tabular-nums ${done ? "text-emerald-300" : "text-zinc-500"}`}>{done ? "✓" : day.n ? `${day.n}/${week.perDay}` : "·"}</div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid sm:grid-cols-3 gap-3">
+        {week.decks.map((w) => {
+          const d = byId.get(w.id);
+          if (!d) return null;
+          const pct = Math.min(100, (w.done / w.target) * 100);
+          return (
+            <button key={w.id} onClick={() => onGo(w.id)} className="text-left rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3 space-y-1.5">
+              <div className="flex justify-between gap-2 text-sm">
+                <span className="font-semibold truncate">{d.icon} {d.title}</span>
+                <span className="text-zinc-400 tabular-nums shrink-0">{w.done}/{w.target}</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className={`h-full rounded-full ${CAT_BAR[d.category]}`} style={{ width: `${Math.max(2, pct)}%` }} /></div>
+              <div className="text-xs text-zinc-400">{w.done ? `${Math.round((w.solved / w.done) * 100)}% first try this week` : CATEGORY_LABEL[d.category]}</div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

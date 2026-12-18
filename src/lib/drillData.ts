@@ -1,7 +1,7 @@
 // Builds the player's drill decks from everything they've analyzed (server only). Stockfish decided every
 // best move; facts.ts names the motif or idea; drills.ts ranks the decks.
 import { CONCEPTS, primaryConcept, type ConceptKey } from "./concepts";
-import { CATEGORIES, topDecks, deckOrder, endgameKind, type EndgameKind, mixDecks, rankDecks, type Deck, type DeckInput, type DrillCard, type DrillCategory } from "./drills";
+import { CATEGORIES, dayDeck, localDay, weekDayStart, nextPlans, weekOf, WEEK_TARGET, PER_DAY, type WeekPlan, topDecks, deckOrder, endgameKind, type EndgameKind, mixDecks, rankDecks, type Deck, type DeckInput, type DrillCard, type DrillCategory } from "./drills";
 import { tacticMotif, type MotifKind } from "./facts";
 import { factsFor } from "./lessonData";
 import { loadMoments, type MomentPuzzle } from "./moments";
@@ -9,7 +9,7 @@ import { openingFamily } from "./pgn";
 import { trendOf, type Trend } from "./progress";
 import { getProfile } from "./profile";
 import { siteOf } from "./players";
-import { listAnalyzedIds, loadDrillTags, loadGameMap, loadTrainingLog, saveDrillTags } from "./store";
+import { listAnalyzedIds, loadDrillPlans, saveDrillPlans, loadDrillTags, loadGameMap, loadTrainingLog, saveDrillTags } from "./store";
 import { scorePct } from "./openings";
 import { attachLearnability, trainingPools } from "./trainPools";
 import type { LogEntry, TrainItem } from "./training";
@@ -25,6 +25,17 @@ const MOTIFS: Record<MotifKind, { title: string; icon: string; blurb: string; hi
   skewer: { title: "Missed skewers", icon: "🍢", blurb: "Attacking a big piece so the one behind it falls", hint: "Attack the valuable piece in front; take what's behind it." },
   "free-piece": { title: "Free material left on the board", icon: "🎁", blurb: "Undefended or under-protected pieces you didn't take", hint: "Count attackers and defenders of every enemy piece. Is one simply hanging?" },
   check: { title: "Checks that win", icon: "✚", blurb: "A check that forced a winning sequence", hint: "Look at every check, even the ones that look silly." },
+};
+
+// Tactics the player's move allowed: the motif of Stockfish's best reply to the game move.
+const ALLOWED: Record<MotifKind, { title: string; blurb: string; hint: string }> = {
+  mate: { title: "Walked into mate", blurb: "Moves that allowed a checkmate", hint: "Before you move: what are all their checks after it?" },
+  fork: { title: "Allowed forks", blurb: "Moves that let them hit two things at once", hint: "Before you move: can one of their pieces land on a square that hits two of yours?" },
+  discovered: { title: "Allowed discovered attacks", blurb: "Moves that let a hidden piece of theirs strike", hint: "Before you move: which of their pieces is hiding behind another one?" },
+  pin: { title: "Walked into pins", blurb: "Moves that put two of your pieces on one line", hint: "Before you move: are two of your pieces on the same line as their bishop, rook or queen?" },
+  skewer: { title: "Walked into skewers", blurb: "Moves that lined up a big piece in front of another", hint: "Before you move: is your king or queen in front of another piece on an open line?" },
+  "free-piece": { title: "Left material hanging", blurb: "Moves that left a piece they could simply take", hint: "Before you move: after it, is every one of your pieces defended enough?" },
+  check: { title: "Allowed a winning check", blurb: "Moves that let a check win something", hint: "Before you move: what are all their checks after it?" },
 };
 
 const DEFENSE: ConceptKey[] = ["loose-pieces", "ignored-threat", "blunder-check"];
@@ -46,8 +57,8 @@ const endgamePieces = (fen: string) => [...fen.split(" ")[0]].filter((c) => "qrb
 
 // Concept and motif only depend on the position and the two moves: computed once per mistake and kept
 // in data/<user>/drill-tags.json (thousands of reviews take ~8 s to classify from scratch).
-const TAGS_VERSION = 2; // bump when tacticMotif, conceptFacts or primaryConcept change what they return
-type Tag = { c: ConceptKey | null; m: MotifKind | null };
+const TAGS_VERSION = 3; // bump when tacticMotif, conceptFacts or primaryConcept change what they return
+type Tag = { c: ConceptKey | null; m: MotifKind | null; a?: MotifKind | null }; // a: the motif the game move allowed
 const tagCache: Map<string, Record<string, Tag>> =
   ((globalThis as { __blindspotDrillTags?: Map<string, Record<string, Tag>> }).__blindspotDrillTags ??= new Map());
 
@@ -56,7 +67,9 @@ function classify(m: MomentPuzzle): Tag {
   try { motif = tacticMotif(m.fen, m.bestUci!)?.kind ?? null; } catch { motif = null; }
   // A forced mate Stockfish found further down the line is still a missed mate.
   if (motif !== "mate" && m.tags.includes("missed-mate")) motif = "mate";
-  return { c: primaryConcept(m.tags, factsFor(m).map((c) => c.id)), m: motif };
+  let allowed: MotifKind | null = null;
+  try { allowed = m.afterFen && m.replyUci ? tacticMotif(m.afterFen, m.replyUci)?.kind ?? null : null; } catch { allowed = null; }
+  return { c: primaryConcept(m.tags, factsFor(m).map((c) => c.id)), m: motif, a: allowed };
 }
 
 async function tagsFor(username: string, ms: MomentPuzzle[]): Promise<Map<MomentPuzzle, Tag>> {
@@ -70,7 +83,7 @@ async function tagsFor(username: string, ms: MomentPuzzle[]): Promise<Map<Moment
   let added = 0;
   const out = new Map<MomentPuzzle, Tag>();
   for (const m of ms) {
-    const key = `${m.gameId}:${m.ply}:${m.bestUci}`;
+    const key = `${m.gameId}:${m.ply}:${m.bestUci}:${m.replyUci ?? ""}`;
     if (!tags[key]) { tags[key] = classify(m); added++; }
     out.set(m, tags[key]);
   }
@@ -95,6 +108,7 @@ function momentItem(username: string, m: MomentPuzzle, label: string, hint: stri
     goodUcis: m.bestUci ? [m.bestUci] : [],
     learnable: null,
     playedUci: m.uci,
+    replyUci: m.replyUci ?? undefined,
   };
 }
 
@@ -116,6 +130,14 @@ export async function deckInputs(username: string): Promise<DeckInput[]> {
     if (motif && m.winLoss >= 10) {
       const t = MOTIFS[motif];
       add({ id: `tac:${motif}`, category: "tactics", title: t.title, icon: t.icon, blurb: t.blurb, hint: t.hint, href: `/lessons/${u}` },
+        { item: momentItem(username, m, t.title, t.hint), endTime: m.endTime });
+    }
+
+    // Defence: the game move allowed a tactic. The drill is to find a move that doesn't.
+    const allowed = tags.get(m)!.a;
+    if (allowed && m.winLoss >= 10) {
+      const t = ALLOWED[allowed];
+      add({ id: `alw:${allowed}`, category: "defense", title: t.title, icon: "🛡", blurb: t.blurb, hint: t.hint, href: `/lessons/${u}` },
         { item: momentItem(username, m, t.title, t.hint), endTime: m.endTime });
     }
 
@@ -190,6 +212,46 @@ export interface DrillsOverview {
   top: string[]; // deck ids of "your top 3 weaknesses"
   reviewedGames: number;
   recentGames: number; // reviewed games from the last 90 days: "points per 100 games lately"
+  week: WeekView | null;
+}
+
+export interface WeekView {
+  week: string; // Monday, YYYY-MM-DD
+  today: string; // deck id, or "mix" on Sundays
+  perDay: number;
+  decks: { id: string; done: number; solved: number; target: number }[]; // first tries this week per deck
+  days: { date: string; deck: string; n: number }[]; // Mon..Sun: the slot and first tries that day
+}
+
+/** This week's plan, made on the first visit of the week and kept (data/<user>/drill-plan.json). */
+async function weekPlan<T extends { id: string; category: DrillCategory; score: number; stats: { due: number } }>(username: string, ranked: T[]): Promise<WeekPlan | null> {
+  const history = await loadDrillPlans<WeekPlan>(username);
+  const next = nextPlans(history, ranked);
+  if (next !== history) await saveDrillPlans(username, next);
+  const plan = next.find((p) => p.week === weekOf());
+  return plan && plan.decks.length ? plan : null;
+}
+
+function weekView(plan: WeekPlan, inputs: DeckInput[], log: LogEntry[]): WeekView {
+  const start = weekDayStart(plan.week);
+  const ids = new Map(plan.decks.map((d) => [d, new Set(inputs.find((x) => x.id === d)?.cards.map((c) => c.item.id) ?? [])]));
+  const firsts = new Map<string, LogEntry>();
+  for (const e of log) if (e.t >= start && !firsts.has(e.id)) firsts.set(e.id, e); // first try of the week per position
+  const week = [...firsts.values()];
+  return {
+    week: plan.week,
+    today: dayDeck(plan),
+    perDay: PER_DAY,
+    decks: plan.decks.map((d) => {
+      const mine = week.filter((e) => ids.get(d)!.has(e.id));
+      return { id: d, done: mine.length, solved: mine.filter((e) => e.solved).length, target: WEEK_TARGET };
+    }),
+    days: Array.from({ length: 7 }, (_, i) => {
+      const t0 = weekDayStart(plan.week, i), t1 = weekDayStart(plan.week, i + 1); // local days (DST-safe)
+      const inPlan = (e: LogEntry) => plan.decks.some((d) => ids.get(d)!.has(e.id));
+      return { date: localDay(t0), deck: dayDeck(plan, t0 + 43_200_000), n: week.filter((e) => e.t >= t0 && e.t < t1 && inPlan(e)).length };
+    }),
+  };
 }
 
 export async function drillsOverview(username: string): Promise<DrillsOverview> {
@@ -220,7 +282,9 @@ export async function drillsOverview(username: string): Promise<DrillsOverview> 
     const mine = decks.filter((d) => d.category === key);
     return { key, ...CATEGORIES[key], score: Math.round(mine.reduce((a, d) => a + d.score, 0) * 100) / 100, decks: mine.length };
   }).sort((a, b) => b.score - a.score);
+  const plan = await weekPlan(username, decks);
   return {
+    week: plan ? weekView(plan, inputs, log) : null,
     decks,
     categories,
     totals: {
@@ -260,6 +324,13 @@ export async function drillSession(username: string, which: string, size = 10): 
   if (which === "top") {
     pick = topDecks(ranked, 3);
     title = "Your top 3 weaknesses";
+  } else if (which === "week" || which === "today") {
+    const plan = await weekPlan(username, ranked);
+    if (!plan) return null;
+    const today = which === "today" ? dayDeck(plan) : "mix";
+    pick = today === "mix" ? ranked.filter((d) => plan.decks.includes(d.id)) : ranked.filter((d) => d.id === today);
+    if (!pick.length) return null;
+    title = today === "mix" ? "This week's plan: all three" : `Today's drill: ${pick[0].title}`;
   } else if (which.startsWith("cat:")) {
     const cat = which.slice(4) as DrillCategory;
     if (!CATEGORIES[cat]) return null;

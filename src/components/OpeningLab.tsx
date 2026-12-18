@@ -61,6 +61,7 @@ export default function OpeningLab({ username }: { username: string }) {
   const [error, setError] = useState<string | null>(null);
   const [path, setPath] = useState<PathMove[]>([]);
   const [drill, setDrill] = useState<Drill | null>(null);
+  const [lineWanted, setLineWanted] = useState(false); // ?drill=line (from Drills): start the line drill when the report is in
   const [coachBusy, setCoachBusy] = useState(false);
   const [coachErr, setCoachErr] = useState<string | null>(null);
   const [showPlayable, setShowPlayable] = useState(false);
@@ -98,6 +99,7 @@ export default function OpeningLab({ username }: { username: string }) {
         const want = autoDrill.current;
         const leak = want ? r.leaks.find((l) => leakId(r.color, l.key, l.uci) === want) : undefined;
         autoDrill.current = null;
+        if (want === "line") setLineWanted(true); // from Drills: play the whole opening as a line
         if (leak) {
           setPath(leak.path);
           setDrill({ kind: "leak", leak, start: leak.path, path: leak.path, status: "you", judged: null, tries: 0, moves: 0, good: 0, fixed: 0, note: null });
@@ -176,6 +178,14 @@ export default function OpeningLab({ username }: { username: string }) {
     else setDrill(d);
     boardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
+
+  // Arriving from Drills with ?drill=line: start the line drill once the report is in.
+  useEffect(() => {
+    if (!lineWanted || !report) return;
+    const t = setTimeout(() => { setLineWanted(false); startDrill(null); }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- startDrill reads the current report; run once per arrival
+  }, [lineWanted, report]);
 
   const onDrillMove = (from: string, to: string, promotion?: string) => {
     if (!drill || drill.status !== "you" || !report) return false;

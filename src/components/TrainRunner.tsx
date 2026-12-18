@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import AskCoach from "./AskCoach";
 import { Chess } from "chess.js";
 import Board, { type BoardArrow } from "./Board";
-import { checksAndCaptures } from "@/lib/facts";
+import { checksAndCaptures, tacticMotif, type Motif } from "@/lib/facts";
+import { MOTIF_LESSON } from "@/lib/motifs";
 import type { TrainChoice, TrainItem, TrainSource } from "@/lib/training";
 import { playUci } from "@/lib/ui";
 import { playSound, soundForSan } from "@/lib/sound";
@@ -103,8 +104,25 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
   const cct = useMemo(() => checksAndCaptures(item.fen), [item.fen]);
   const elapsed = running ? Math.max(0, ((stopped ?? now) - started) / 1000) : 0;
   const shownUci = finished && verdict ? (verdict.solved ? verdict.uci : verdict.bestUci) : null;
-  const shown = askLine ? playUci(item.fen, askLine.uci.slice(0, askLine.plies)) : shownUci ? playUci(item.fen, [shownUci]) : { fen: item.fen, last: null };
-  const arrows: BoardArrow[] = shown.last && !askLine ? [{ from: shown.last.from, to: shown.last.to, color: "green" }] : [];
+  const [view, setView] = useState<"answer" | "allowed">("answer");
+  // The "why": the motif of the move shown, and of the reply the game move allowed, read off the board.
+  const motif = useMemo(() => (shownUci ? safeMotif(item.fen, shownUci) : null), [item.fen, shownUci]);
+  const allowed = useMemo(() => {
+    if (!item.playedUci || !item.replyUci) return null;
+    const after = playUci(item.fen, [item.playedUci]);
+    const m = safeMotif(after.fen, item.replyUci);
+    return m ? { motif: m, played: after } : null;
+  }, [item.fen, item.playedUci, item.replyUci]);
+  const showAllowed = finished && view === "allowed" && allowed && !askLine;
+  const shown = askLine ? playUci(item.fen, askLine.uci.slice(0, askLine.plies))
+    : showAllowed ? playUci(item.fen, [item.playedUci!, item.replyUci!])
+      : shownUci ? playUci(item.fen, [shownUci]) : { fen: item.fen, last: null };
+  const drawn = askLine ? null : showAllowed ? allowed!.motif : finished ? motif : null;
+  const arrows: BoardArrow[] = [];
+  if (showAllowed) {
+    arrows.push({ from: item.playedUci!.slice(0, 2), to: item.playedUci!.slice(2, 4), color: "red" });
+  } else if (shown.last && !askLine) arrows.push({ from: shown.last.from, to: shown.last.to, color: "green" });
+  if (drawn?.line) arrows.push({ from: drawn.line[0], to: drawn.line[1], color: showAllowed ? "red" : "yellow" });
 
   const onMove = (from: string, to: string, promotion?: string) => {
     if (checking || finished || !running) return false;
@@ -163,7 +181,9 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
             </div>
           )}
           <div className="relative">
-            <Board fen={shown.fen} orientation={item.color === "b" ? "black" : "white"} lastMove={shown.last} arrows={arrows} onMove={running && !finished ? onMove : undefined} />
+            <Board fen={shown.fen} orientation={item.color === "b" ? "black" : "white"} lastMove={shown.last} arrows={arrows}
+              tactics={drawn?.tactic ? [drawn.tactic] : []} highlights={drawn && !drawn.tactic ? drawn.squares.slice(-1) : []}
+              onMove={running && !finished ? onMove : undefined} />
             {!running && (
               <div className="absolute inset-0 z-30 grid place-items-center rounded-lg bg-zinc-950/60 backdrop-blur-md">
                 <button onClick={() => { setRunning(true); setStarted(Date.now()); setNow(Date.now()); }} className="btn-primary px-6 py-3 text-lg">▶ Start the clock</button>
@@ -208,6 +228,10 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
             </div>
           )}
 
+          {finished && verdict && !askLine && (
+            <WhyCard motif={motif} allowed={allowed?.motif ?? null} view={view} setView={setView}
+              playedSan={allowed ? allowed.played.lastSan : null} sameMove={item.playedUci === shownUci} />
+          )}
           {finished && <LevelNote item={item} model={model} />}
           {finished && verdict && (
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-3 text-sm">
@@ -226,6 +250,51 @@ function Puzzle({ username, item, index, total, onResult, onNext, model }: {
         </div>
       </div>
     </section>
+  );
+}
+
+function safeMotif(fen: string, uci: string): Motif | null {
+  try { return tacticMotif(fen, uci); } catch { return null; }
+}
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/**
+ * Why the answer works, named and drawn on the board: the tactic Stockfish's move is (fork, pin,
+ * discovered attack...), and for a position from your games, what your game move allowed. Read off the
+ * board by facts.ts; nothing here is the model's opinion.
+ */
+function WhyCard({ motif, allowed, view, setView, playedSan, sameMove }: {
+  motif: Motif | null; allowed: Motif | null; view: "answer" | "allowed"; setView: (v: "answer" | "allowed") => void; playedSan: string | null; sameMove: boolean;
+}) {
+  if (!motif && !allowed) return null;
+  const lesson = motif ? MOTIF_LESSON[motif.kind] : null;
+  const al = allowed ? MOTIF_LESSON[allowed.kind] : null;
+  return (
+    <div className="rounded-xl border border-orange-400/30 bg-orange-500/[0.07] p-4 space-y-3 text-sm animate-[fadeUp_250ms_ease-out_both]">
+      {allowed && !sameMove && (
+        <div className="flex gap-1 text-xs" role="tablist">
+          <button role="tab" aria-selected={view === "answer"} onClick={() => setView("answer")}
+            className={`px-2.5 py-1 rounded-md border ${view === "answer" ? "bg-white/15 border-white/30" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>The answer</button>
+          <button role="tab" aria-selected={view === "allowed"} onClick={() => setView("allowed")}
+            className={`px-2.5 py-1 rounded-md border ${view === "allowed" ? "bg-red-500/25 border-red-400/50" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>What {playedSan ?? "your move"} allowed</button>
+        </div>
+      )}
+      {view === "allowed" && allowed && al ? (
+        <>
+          <p className="text-zinc-100"><b>{al.icon} In the game, {playedSan} allowed a {al.name.toLowerCase()}.</b> {cap(allowed.text)}.</p>
+          <p className="text-zinc-300"><span className="text-zinc-500">Habit:</span> before you let go of a piece, look at their checks, captures and threats after your move.</p>
+        </>
+      ) : lesson && motif ? (
+        <>
+          <p className="text-zinc-100"><b>{lesson.icon} Why it works: {lesson.name.toLowerCase()}.</b> {cap(motif.text)}.</p>
+          <p className="text-zinc-300">{lesson.idea}</p>
+          <p className="text-zinc-300"><span className="text-zinc-500">Habit:</span> {lesson.habit}</p>
+        </>
+      ) : (
+        <p className="text-zinc-300">No single tactic here: the move improves the position. {allowed && "See what your game move allowed."}</p>
+      )}
+      <p className="text-[11px] text-zinc-500">Read off the board by the rules engine (source: rules).</p>
+    </div>
   );
 }
 

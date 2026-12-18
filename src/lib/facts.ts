@@ -880,7 +880,8 @@ export function conceptFacts(fen: string, playedUci: string, bestUci: string | n
 // missed tactics into drill decks ("missed forks", "missed pins"...). The first motif that applies wins.
 
 export type MotifKind = "mate" | "fork" | "discovered" | "pin" | "skewer" | "free-piece" | "check";
-export interface Motif { kind: MotifKind; text: string; squares: string[] }
+/** `tactic` (fork, pin, skewer) and `line` (the attacking piece -> its target) are for drawing it on the board. */
+export interface Motif { kind: MotifKind; text: string; squares: string[]; tactic?: Tactic; line?: [string, string] }
 
 export function tacticMotif(fen: string, uci: string): Motif | null {
   const before = new Chess(fen);
@@ -894,18 +895,19 @@ export function tacticMotif(fen: string, uci: string): Motif | null {
     return null;
   }
   const piece = NAME[mv.piece];
-  if (mv.san.includes("#")) return { kind: "mate", text: `${mv.san} is checkmate`, squares: [mv.to] };
+  const kingOf = (c: Color) => piecesOf(after, c).find((p) => p.piece === "k")!.square;
+  if (mv.san.includes("#")) return { kind: "mate", text: `${mv.san} is checkmate`, squares: [mv.to, kingOf(them)], line: [mv.to, kingOf(them)] };
 
   const tactics = findTactics(after, mv.san, mv.to as Square).filter((t) => t.by === me);
   const fork = tactics.find((t) => t.kind === "fork");
-  if (fork) return { kind: "fork", text: fork.text, squares: [mv.to, ...fork.squares] };
+  if (fork) return { kind: "fork", text: fork.text, squares: [mv.to, ...fork.squares], tactic: fork };
 
   // Discovered: the move opens a line for another piece, which now gives check or hits a valuable target.
   const king = piecesOf(after, them).find((p) => p.piece === "k")!;
   const checkers = after.inCheck() ? after.attackers(king.square as Square, me) : [];
   const discChecker = checkers.find((s) => s !== mv.to);
   if (discChecker) {
-    return { kind: "discovered", text: `moving the ${piece} uncovers a check from the ${NAME[after.get(discChecker)!.type]} on ${discChecker}`, squares: [mv.from, discChecker, king.square] };
+    return { kind: "discovered", text: `moving the ${piece} uncovers a check from the ${NAME[after.get(discChecker)!.type]} on ${discChecker}`, squares: [mv.from, discChecker, king.square], line: [discChecker, king.square] };
   }
   const hitBefore = new Set(piecesOf(before, them).filter((p) => p.piece !== "p" && p.piece !== "k")
     .flatMap((p) => before.attackers(p.square as Square, me).map((a) => `${a}>${p.square}`)));
@@ -916,7 +918,7 @@ export function tacticMotif(fen: string, uci: string): Motif | null {
       const by = after.get(a)!;
       const worth = VALUE[p.piece] > VALUE[by.type] || after.attackers(p.square as Square, them).length === 0;
       if (RAYS[by.type] && worth && VALUE[p.piece] >= 3) {
-        return { kind: "discovered", text: `moving the ${piece} uncovers an attack by the ${NAME[by.type]} on ${a} against the ${NAME[p.piece]} on ${p.square}`, squares: [mv.from, a, p.square] };
+        return { kind: "discovered", text: `moving the ${piece} uncovers an attack by the ${NAME[by.type]} on ${a} against the ${NAME[p.piece]} on ${p.square}`, squares: [mv.from, a, p.square], line: [a, p.square] };
       }
     }
   }
@@ -931,7 +933,7 @@ export function tacticMotif(fen: string, uci: string): Motif | null {
     if (t.kind === "skewer") return VALUE[back.type] >= 3 || (back.type === "p" && (t.squares[1][1] === "2" || t.squares[1][1] === "7"));
     return false;
   });
-  if (line) return { kind: line.kind as "pin" | "skewer", text: line.text, squares: [mv.to, ...line.squares] };
+  if (line) return { kind: line.kind as "pin" | "skewer", text: line.text, squares: [mv.to, ...line.squares], tactic: line };
 
   if (mv.captured) {
     const defended = before.attackers(mv.to as Square, them).length > 0;
@@ -939,6 +941,6 @@ export function tacticMotif(fen: string, uci: string): Motif | null {
       return { kind: "free-piece", text: `the ${NAME[mv.captured]} on ${mv.to} was ${defended ? `worth more than the ${piece} taking it` : "undefended"}`, squares: [mv.to] };
     }
   }
-  if (mv.san.includes("+")) return { kind: "check", text: `${mv.san} checks the king`, squares: [mv.to, king.square] };
+  if (mv.san.includes("+")) return { kind: "check", text: `${mv.san} checks the king`, squares: [mv.to, king.square], line: [mv.to, king.square] };
   return null;
 }
