@@ -52,8 +52,8 @@ export default function HomeClient() {
   };
 
   return (
-    <main className="w-full max-w-6xl mx-auto px-6 pt-16 pb-24 space-y-20">
-      <section className="grid lg:grid-cols-[1.1fr_1fr] gap-14 items-center">
+    <main className="w-full max-w-6xl mx-auto px-6 pt-16 pb-24 space-y-20 overflow-x-clip">
+      <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-14 items-center">
         <div className="space-y-7 animate-[fadeUp_500ms_ease-out_both]">
           <span className="inline-flex items-center gap-2 text-xs font-medium px-3 py-1 rounded-full border border-violet-400/30 bg-violet-500/10 text-violet-200">
             <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" /> Game review that knows your habits

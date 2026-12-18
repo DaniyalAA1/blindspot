@@ -228,5 +228,6 @@ export function nextPlans<T extends { id: string; category: DrillCategory; score
   if (cur && cur.decks.length && cur.decks.every((id) => live.has(id))) return history;
   const last = [...history].filter((p) => p.week < week).sort((a, b) => b.week.localeCompare(a.week))[0];
   const plan = { week, decks: pickWeekDecks(ranked, last?.decks ?? []) };
+  if (!plan.decks.length) return history; // nothing to drill yet: don't write a plan
   return [...history.filter((p) => p.week !== week), plan].sort((a, b) => a.week.localeCompare(b.week)).slice(-12);
 }

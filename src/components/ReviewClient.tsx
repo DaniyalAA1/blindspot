@@ -59,6 +59,8 @@ const END_REASON: Record<string, string> = {
   timevsinsufficient: "timeout vs insufficient material", "50move": "by the 50-move rule",
 };
 
+const MOMENTS_SHOWN = 5; // key moments shown before "+N smaller"
+
 function readPref(key: string, fallback: boolean) {
   if (typeof window === "undefined") return fallback;
   const v = window.localStorage.getItem(key);
@@ -71,6 +73,11 @@ export default function ReviewClient({ username, id }: { username: string; id: s
   const training = params.get("train") === "1";
   const router = useRouter();
   const [game, setGame] = useState<Game | null>(null);
+  // Progressive disclosure: the takeaway first, the rest a click away.
+  const [moreFor, setMoreFor] = useState<number | null>(null); // the moment whose full explanation is open
+  const [showLines, setShowLines] = useState(false);
+  const [allMoments, setAllMoments] = useState(false);
+  const [allChances, setAllChances] = useState(false);
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null);
   const [hits, setHits] = useState<RepertoireHit[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -581,63 +588,6 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           </section>
         )}
 
-        {analysis && (
-          <section>
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-display text-lg font-semibold">Your key moments <span className="text-zinc-500 font-sans text-sm font-normal">{mineMoments.length}</span></h2>
-              {mineMoments.length > 1 && momentIdx >= 0 && (
-                <div className="flex gap-1 text-sm">
-                  <button disabled={momentIdx <= 0} onClick={() => coach(mineMoments[momentIdx - 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">‹ prev</button>
-                  <button disabled={momentIdx >= mineMoments.length - 1} onClick={() => coach(mineMoments[momentIdx + 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">next ›</button>
-                </div>
-              )}
-            </div>
-            {mineMoments.length === 0 && <p className="text-sm text-zinc-400">No inaccuracies or worse. Clean game!</p>}
-            <div className="flex flex-wrap gap-2">
-              {mineMoments.map((p) => {
-                const pa = analysis.plies[p - 1];
-                const gp = game.plies[p - 1];
-                const st = CLASS_STYLE[pa.classification];
-                return (
-                  <button key={p} onClick={() => coach(p)}
-                    className={`px-3 py-1.5 rounded-lg text-sm border transition-all ${moment === p ? "bg-white/10 border-violet-400/60 shadow-md shadow-violet-950/60" : "bg-zinc-900/60 border-white/5 hover:border-white/20 hover:-translate-y-0.5"}`}>
-                    <span style={{ color: st.color }} className="font-bold mr-1">{st.symbol}</span>
-                    {gp.moveNumber}{gp.color === "w" ? "." : "…"} {gp.san}
-                    <span className="text-zinc-500 ml-1">−{Math.round(pa.winLoss)}%</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {analysis && chances.length > 0 && (
-          <section>
-            <div className="flex items-baseline justify-between mb-2 gap-3">
-              <h2 className="font-display text-lg font-semibold">Your opponent&apos;s mistakes <span className="text-zinc-500 font-sans text-sm font-normal">{chances.length}</span></h2>
-              <span className="text-sm text-zinc-400">You punished <b className={punishedCount === chances.length ? "text-emerald-400" : "text-zinc-200"}>{punishedCount} of {chances.length}</b></span>
-            </div>
-            <div className="space-y-1.5">
-              {chances.map((c) => (
-                <div key={c.oppPly} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm border ${moment === c.replyPly ? "bg-white/10 border-violet-400/60" : c.punished ? "bg-emerald-950/30 border-emerald-500/15" : "bg-amber-950/30 border-amber-500/20"}`}>
-                  <button className="text-left flex-1 min-w-52" title="Show the position after their mistake"
-                    onClick={() => { stopAnim(); setDemo(null); setQuiz(null); setMoment(null); setIdx(c.oppPly); }}>
-                    <b className="font-mono">{fmtPly(c.oppPly)}</b> gave you <span className="text-emerald-400">+{c.gift}%</span>
-                    {c.punished
-                      ? <> · ✓ you answered <b className="font-mono">{game.plies[c.replyPly - 1].san}</b>{c.givenBack > 0 ? <span className="text-zinc-500"> (kept {c.kept}%)</span> : null}</>
-                      : <> · you played <b className="font-mono">{game.plies[c.replyPly - 1].san}</b> and gave back <span className="text-amber-300">{c.givenBack}%</span></>}
-                  </button>
-                  {!c.punished && (
-                    <button onClick={() => coach(c.replyPly)} className="px-2.5 py-1 rounded-md bg-amber-500/90 hover:bg-amber-400 text-zinc-950 text-xs font-semibold">
-                      Find the punishment
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {moment && a && movePly && (
           <section ref={coachRef} className="panel p-5 space-y-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -674,11 +624,20 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                 {expl && (
                   <div className="space-y-4 animate-[fadeUp_350ms_ease-out_both]">
                     <p className="font-display text-xl leading-snug text-white">{expl.headline}</p>
-                    <Field title="What went wrong" text={expl.whatWentWrong} />
-                    <Field title={`Why ${a.bestSan} is better`} text={expl.whyBestIsBetter} />
-                    <Field title="The idea" text={expl.theIdea} />
                     <Field title="Take this with you" text={expl.lesson} accent />
-                    {expl.personalNote && <Field title="Your pattern" text={expl.personalNote} personal />}
+                    <Field title="What went wrong" text={expl.whatWentWrong} />
+                    {moreFor === moment ? (
+                      <div className="space-y-4 animate-[fadeUp_250ms_ease-out_both]">
+                        <Field title={`Why ${a.bestSan} is better`} text={expl.whyBestIsBetter} />
+                        <Field title="The idea" text={expl.theIdea} />
+                        {expl.personalNote && <Field title="Your pattern" text={expl.personalNote} personal />}
+                        <button onClick={() => setMoreFor(null)} className="text-xs text-violet-300 hover:text-violet-200">Show less</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setMoreFor(moment)} className="text-sm text-violet-300 hover:text-violet-200">
+                        Read more: why {a.bestSan} is better, the idea{expl.personalNote ? ", your pattern" : ""} ↓
+                      </button>
+                    )}
 
                     {expl.demo.length > 0 && (
                       <div className="space-y-2">
@@ -701,7 +660,12 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                       </div>
                     )}
 
-                    <div className="grid sm:grid-cols-2 gap-3">
+                    <button onClick={() => setShowLines((v) => !v)} aria-expanded={showLines}
+                      className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-sm bg-white/[0.03] border border-white/10 hover:bg-white/[0.06]">
+                      <span><b>Compare the lines</b> <span className="text-zinc-400">your move vs Stockfish{lines.length > 2 ? " and another good move" : ""}, move by move</span></span>
+                      <span className="text-zinc-400">{showLines ? "▴" : "▾"}</span>
+                    </button>
+                    {showLines && <div className="grid sm:grid-cols-2 gap-3 animate-[fadeUp_250ms_ease-out_both]">
                       {lines.map((l) => (
                         <div key={l.label} className={`rounded-xl border p-3.5 text-sm bg-gradient-to-b ${l.label === "played" ? "border-red-500/25 from-red-500/[0.07]" : "border-emerald-500/25 from-emerald-500/[0.07]"} to-transparent`}>
                           <div className="flex justify-between mb-1">
@@ -719,7 +683,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                           </ul>
                         </div>
                       ))}
-                    </div>
+                    </div>}
 
                     <div className="flex flex-wrap gap-1.5">
                       {expl.tags.map((t) => <span key={t} className="text-xs px-2.5 py-0.5 rounded-full bg-violet-500/10 border border-violet-400/20 text-violet-200">{TAG_LABEL[t] ?? t}</span>)}
@@ -738,6 +702,73 @@ export default function ReviewClient({ username, id }: { username: string; id: s
                 )}
               </>
             )}
+          </section>
+        )}
+
+        {analysis && (
+          <section>
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="font-display text-lg font-semibold">Your key moments <span className="text-zinc-500 font-sans text-sm font-normal">{mineMoments.length}</span></h2>
+              {mineMoments.length > 1 && momentIdx >= 0 && (
+                <div className="flex gap-1 text-sm">
+                  <button disabled={momentIdx <= 0} onClick={() => coach(mineMoments[momentIdx - 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">‹ prev</button>
+                  <button disabled={momentIdx >= mineMoments.length - 1} onClick={() => coach(mineMoments[momentIdx + 1])} className="px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-30">next ›</button>
+                </div>
+              )}
+            </div>
+            {mineMoments.length === 0 && <p className="text-sm text-zinc-400">No inaccuracies or worse. Clean game!</p>}
+            <div className="flex flex-wrap gap-2">
+              {mineMoments.filter((p, i) => allMoments || i < MOMENTS_SHOWN || p === moment).map((p) => {
+                const pa = analysis.plies[p - 1];
+                const gp = game.plies[p - 1];
+                const st = CLASS_STYLE[pa.classification];
+                return (
+                  <button key={p} onClick={() => coach(p)}
+                    className={`px-3 py-1.5 rounded-lg text-sm border transition-all ${moment === p ? "bg-white/10 border-violet-400/60 shadow-md shadow-violet-950/60" : "bg-zinc-900/60 border-white/5 hover:border-white/20 hover:-translate-y-0.5"}`}>
+                    <span style={{ color: st.color }} className="font-bold mr-1">{st.symbol}</span>
+                    {gp.moveNumber}{gp.color === "w" ? "." : "…"} {gp.san}
+                    <span className="text-zinc-500 ml-1">−{Math.round(pa.winLoss)}%</span>
+                  </button>
+                );
+              })}
+              {mineMoments.length > MOMENTS_SHOWN && (
+                <button onClick={() => setAllMoments((v) => !v)} className="px-3 py-1.5 rounded-lg text-sm text-violet-300 hover:text-violet-200">
+                  {allMoments ? "Fewer" : `+${mineMoments.length - MOMENTS_SHOWN} smaller`}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {analysis && chances.length > 0 && (
+          <section>
+            <div className="flex items-baseline justify-between mb-2 gap-3">
+              <h2 className="font-display text-lg font-semibold">Your opponent&apos;s mistakes <span className="text-zinc-500 font-sans text-sm font-normal">{chances.length}</span></h2>
+              <span className="text-sm text-zinc-400">You punished <b className={punishedCount === chances.length ? "text-emerald-400" : "text-zinc-200"}>{punishedCount} of {chances.length}</b></span>
+            </div>
+            <div className="space-y-1.5">
+              {chances.filter((c) => allChances || !c.punished || moment === c.replyPly).map((c) => (
+                <div key={c.oppPly} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm border ${moment === c.replyPly ? "bg-white/10 border-violet-400/60" : c.punished ? "bg-emerald-950/30 border-emerald-500/15" : "bg-amber-950/30 border-amber-500/20"}`}>
+                  <button className="text-left flex-1 min-w-52" title="Show the position after their mistake"
+                    onClick={() => { stopAnim(); setDemo(null); setQuiz(null); setMoment(null); setIdx(c.oppPly); }}>
+                    <b className="font-mono">{fmtPly(c.oppPly)}</b> gave you <span className="text-emerald-400">+{c.gift}%</span>
+                    {c.punished
+                      ? <> · ✓ you answered <b className="font-mono">{game.plies[c.replyPly - 1].san}</b>{c.givenBack > 0 ? <span className="text-zinc-500"> (kept {c.kept}%)</span> : null}</>
+                      : <> · you played <b className="font-mono">{game.plies[c.replyPly - 1].san}</b> and gave back <span className="text-amber-300">{c.givenBack}%</span></>}
+                  </button>
+                  {!c.punished && (
+                    <button onClick={() => coach(c.replyPly)} className="px-2.5 py-1 rounded-md bg-amber-500/90 hover:bg-amber-400 text-zinc-950 text-xs font-semibold">
+                      Find the punishment
+                    </button>
+                  )}
+                </div>
+              ))}
+              {punishedCount > 0 && (
+                <button onClick={() => setAllChances((v) => !v)} className="text-sm text-violet-300 hover:text-violet-200">
+                  {allChances ? "Hide the ones you punished" : punishedCount === chances.length ? `Show all ${chances.length} (you punished every one ✓)` : `Show the ${punishedCount} you punished`}
+                </button>
+              )}
+            </div>
           </section>
         )}
 

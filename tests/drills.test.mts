@@ -119,6 +119,9 @@ test("weekly plan: Monday week, rotation, last week's decks at half weight", asy
   assert.equal(nextPlans([plan], ranked, now).length, 1);
   const next = nextPlans([plan], ranked, new Date(2026, 11, 22, 12).getTime());
   assert.deepEqual(next.at(-1), { week: "2026-12-21", decks: ["a", "e", "b"] });
+  // No decks (a new player): no plan, and the same history back so nothing is written.
+  const empty: { week: string; decks: string[] }[] = [];
+  assert.equal(nextPlans(empty, [], now), empty);
   // A deck that disappeared (mastered away) forces a re-plan.
   assert.deepEqual(nextPlans([{ week: "2026-12-14", decks: ["a", "zz"] }], ranked, now).at(-1)!.decks, ["a", "b", "c"]);
 });

@@ -110,7 +110,7 @@ export default function PlayerClient({ username }: { username: string }) {
             {profile ? ` · ${profile.reviewedGames} reviewed` : ""}
           </p>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="w-full lg:w-auto lg:ml-auto flex flex-wrap gap-2">
           <Link href={`/train/${username}`} className="btn-primary px-4 py-2 text-sm">▶ Today&apos;s training</Link>
           <Link href={`/drills/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-500/20 border border-rose-400/40 hover:bg-rose-500/30 transition-colors">🎯 Drills</Link>
           <Link href={`/lessons/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#81b64c] hover:bg-[#a3d160] text-white shadow-[0_3px_0_0_#45753c] transition-colors">🎓 Lessons</Link>
@@ -130,7 +130,7 @@ export default function PlayerClient({ username }: { username: string }) {
       {profile && profile.reviewedGames > 0 && <div id="trainer"><BlindspotTrainer username={username} version={version} /></div>}
 
       {profile && profile.games > 0 && (
-        <div className="grid md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card title="Record">
             <div className="grid grid-cols-3 gap-2 text-center">
               {([["Wins", profile.results.win, "text-emerald-300"], ["Draws", profile.results.draw, "text-zinc-300"], ["Losses", profile.results.loss, "text-red-300"]] as const).map(([l, v, c]) => (
@@ -176,6 +176,7 @@ export default function PlayerClient({ username }: { username: string }) {
             {username !== "sample_player" && <HistoryReview username={username} onFinished={load} />}
           </Card>
           <Card title="Openings" className="md:col-span-3">
+            <div className="overflow-x-auto -mx-1 px-1">
             <table className="w-full text-sm">
               <thead className="text-zinc-500 text-left"><tr><th className="font-normal">Opening</th><th className="font-normal">As</th><th className="font-normal">Games</th><th className="font-normal">Score</th><th /></tr></thead>
               <tbody>
@@ -204,6 +205,7 @@ export default function PlayerClient({ username }: { username: string }) {
                 ))}
               </tbody>
             </table>
+            </div>
           </Card>
         </div>
       )}
