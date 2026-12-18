@@ -217,6 +217,15 @@
 
 ## Suggested next steps (in order)
 
+**In progress: online demo** (branch `demo-mode`, code committed). To finish:
+1. Resume the demo data build (skips games already reviewed; 22/150 done, ~20 s per game):
+   `BLINDSPOT_DATA_DIR=demo-data npx tsx scripts/build-demo.mts hikaru 500 150`
+2. Check it: `NEXT_PUBLIC_BLINDSPOT_DEMO=1 npx next build && NEXT_PUBLIC_BLINDSPOT_DEMO=1 npx next start -p 3001`.
+3. Optionally save Gemini explanations for the top moments so the demo shows AI-written lessons.
+4. Commit `demo-data/`, fast-forward `main`, push.
+5. Vercel: import the repo, set `NEXT_PUBLIC_BLINDSPOT_DEMO=1`, deploy; add the link to the README and resume.
+
+
 0. **Drills, next:** a weekly recap (what improved in last week's three decks); per-motif hints on the board before
    answering (e.g. pulse the loose piece after 20 s); "allowed" decks could ask for the opponent's reply first ("what
    does their best move do?") before asking for a safe move; the opening lab doesn't list every family the drills
