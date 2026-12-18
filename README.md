@@ -7,6 +7,33 @@ mistake like a coach would: what your move allowed, why the engine's move is bet
 (including long-term reasons like pawn structure), the idea to remember, and how it
 connects to the mistakes you keep making. It shows all of this on the board.
 
+<!-- Demo GIF goes here: docs/demo.gif (key moment → your try → the punishing reply → the lesson) -->
+
+### What it does for you
+
+- **Review**: every key moment starts as a puzzle. Try your own move first, see the reply that punishes the
+  mistake, then read why, with pins, forks and skewers drawn on the board.
+- **Your patterns**: mistakes from all your reviewed games are grouped by pattern (hung pieces, missed tactics,
+  king safety, time trouble...) and come back as spaced-repetition puzzles.
+- **Opening lab**: a repertoire tree built from your own games. It shows the moves where you keep slipping and
+  the replies that give you trouble, and lets you drill them.
+- **Clock lab**: shows whether your long thinks actually find better moves, and trains you to spot the strong
+  move fast.
+- **Today's training and drills**: one daily session and a weekly plan, ranked by how much each weakness costs.
+
+### Progress
+
+| Milestone | Status |
+|---|---|
+| 1. Game review: import, Stockfish analysis, facts layer, free AI coach, player profile | ✅ Done |
+| 2. Interactive review: animated board, "your move first" quizzes, tactic overlays, spaced repetition | ✅ Done |
+| 3. Opening lab, clock lab, daily training, highest-value fixes | ✅ Done |
+| 4. Targeted drills: decks by motif, weekly plan, opening line drills | ✅ Done |
+| 5. Public demo: hosted, with pre-analysed sample players | 🚧 Next |
+| 6. Live analysis for any chess.com username | Planned |
+
+Detailed status is in [NEXT_STEPS.md](NEXT_STEPS.md). 108 unit tests: `npm test`.
+
 ## The core rule: AI goes last
 
 Language models are bad at chess and sound confident when they're wrong. So each layer
