@@ -1,0 +1,5 @@
+data/
+engines/
+.env*
+.next/
+node_modules/

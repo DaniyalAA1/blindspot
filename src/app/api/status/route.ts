@@ -1,4 +1,5 @@
 import { aiStatus, GEMINI_MODELS, OLLAMA_HOST, OLLAMA_MODEL } from "@/lib/explain";
+import { DEMO } from "@/lib/demo";
 import { listPlayers } from "@/lib/store";
 
 // Home page status: local players and which (free) AI coaches are ready.
@@ -15,6 +16,7 @@ export async function GET() {
     }
   }
   return Response.json({
+    demo: DEMO,
     players: await listPlayers(),
     ai: providers.map((p) => ({
       provider: p,

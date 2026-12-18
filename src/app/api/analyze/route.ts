@@ -1,9 +1,12 @@
+import { demoBlocked } from "@/lib/demo";
 import { bad, cleanUsername, ndjsonStream } from "@/lib/http";
 import { analyzeAndTag } from "@/lib/profile";
 import { loadAnalysis, loadGame } from "@/lib/store";
 
 // Run Stockfish over every position of a game, streaming progress.
 export async function POST(req: Request) {
+  const blocked = demoBlocked();
+  if (blocked) return blocked;
   const body = await req.json().catch(() => ({}));
   const username = cleanUsername(body.username);
   const id = typeof body.id === "string" ? body.id : null;

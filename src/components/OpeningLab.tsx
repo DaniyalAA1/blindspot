@@ -1,4 +1,5 @@
 "use client";
+import { DEMO } from "@/lib/demo";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
@@ -322,7 +323,7 @@ export default function OpeningLab({ username }: { username: string }) {
       {favs && favs.length === 0 && <p className="panel p-5 text-zinc-400">Import some games first: the lab needs at least 5 games in an opening.</p>}
       {favs && favs.length > 0 && (
         <div className="space-y-3">
-          {(unscanned > 0 || bulk) && (
+          {!DEMO && (unscanned > 0 || bulk) && (
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <button onClick={scanAll} disabled={!!bulk || !!progress} className="px-3.5 py-1.5 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-50">
                 {bulk ? `Scanning ${bulk.name} (${bulk.i}/${bulk.n})…` : `⚙ Scan all my openings (${unscanned} to go)`}
@@ -401,7 +402,7 @@ export default function OpeningLab({ username }: { username: string }) {
               <div className="text-sm text-zinc-400">
                 <b className="text-red-300">{realLeaks.length}</b> leaks · <b className="text-amber-300">{report.trouble.length}</b> tough replies · <b className="text-emerald-300">{report.strengths.length}</b> strengths
               </div>
-              <button onClick={() => sel && scan(sel, true)} className="ml-auto text-xs text-zinc-500 hover:text-zinc-300" title={`Scanned ${new Date(report.createdAt).toLocaleString()} at depth ${report.depth}`}>↻ Rescan</button>
+              {!DEMO && <button onClick={() => sel && scan(sel, true)} className="ml-auto text-xs text-zinc-500 hover:text-zinc-300" title={`Scanned ${new Date(report.createdAt).toLocaleString()} at depth ${report.depth}`}>↻ Rescan</button>}
             </section>
 
             <Section title="Where you go wrong" sub="Moves you play again and again that give away winning chances. Fixing the top one pays off in every game that reaches it.">

@@ -3,6 +3,7 @@
 // Providers are tried in order: Gemini free tier (when GEMINI_API_KEY is set), then a local
 // model through Ollama. Claude is used only when BLINDSPOT_AI=claude. Setting BLINDSPOT_AI
 // to gemini or ollama uses just that one. If every provider fails, the rules coach answers.
+import { DEMO } from "./demo";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { GoogleGenAI } from "@google/genai";
@@ -19,6 +20,7 @@ export const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen3.5:4b-q4_K_M";
 
 export type AIProvider = "claude" | "gemini" | "ollama";
 export function aiProviders(): AIProvider[] {
+  if (DEMO) return []; // the public demo never calls an AI: cached answers, else the rules coach
   const forced = process.env.BLINDSPOT_AI;
   if (forced === "claude" || forced === "gemini" || forced === "ollama") return [forced];
   return process.env.GEMINI_API_KEY ? ["gemini", "ollama"] : ["ollama"];

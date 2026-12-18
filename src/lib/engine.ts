@@ -1,13 +1,16 @@
 // Server-side Stockfish 19 (WASM, run under Node in child processes).
 // A small pool lets us analyze several positions of a game in parallel.
+import { DEMO } from "./demo";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { Chess } from "chess.js";
 import type { EngineLine, PositionEval } from "./types";
 
-const ENGINE_FILE = path.join(process.cwd(), "node_modules", "stockfish", "bin", "stockfish-19-single.js");
-export const ENGINE_NAME = "Stockfish 19 (NNUE, WASM)";
+// The demo server uses the lite build (1.8 MB of WASM instead of 99 MB): still far stronger than any
+// human, and it keeps the serverless bundle small. Locally the full NNUE build reviews games.
+const ENGINE_FILE = path.join(process.cwd(), "node_modules", "stockfish", "bin", DEMO ? "stockfish-19-lite-single.js" : "stockfish-19-single.js");
+export const ENGINE_NAME = DEMO ? "Stockfish 19 lite (NNUE, WASM)" : "Stockfish 19 (NNUE, WASM)";
 
 class Engine {
   private proc: ChildProcessWithoutNullStreams;
@@ -89,7 +92,7 @@ class Engine {
 // Survive Next.js dev hot reloads without leaking engine processes.
 const g = globalThis as unknown as { __blindspotPool?: Engine[]; __blindspotWaiting?: Waiting };
 const pool: Engine[] = (g.__blindspotPool ??= []);
-const POOL_SIZE = Math.max(1, Math.min(4, os.cpus().length - 2));
+const POOL_SIZE = DEMO ? 1 : Math.max(1, Math.min(4, os.cpus().length - 2)); // one engine on a small demo server
 
 // The pool hands each search to the next free engine, and anything someone is waiting for on a page
 // goes before background work (the whole-history review, the refresh after an import). Searches

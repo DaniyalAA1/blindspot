@@ -13,7 +13,7 @@ export default function HomeClient() {
   const [site, setSite] = useState<Site>("chesscom");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [info, setInfo] = useState<{ players: { username: string; reviewed: number }[]; ai: { provider: string; model: string; ready: boolean }[] } | null>(null);
+  const [info, setInfo] = useState<{ demo?: boolean; players: { username: string; reviewed: number }[]; ai: { provider: string; model: string; ready: boolean }[] } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -65,6 +65,23 @@ export default function HomeClient() {
             Game review that explains <i>why</i>, not just <i>what</i>. Stockfish finds the moves, code checks the facts,
             and your coach turns them into lessons built around how <b className="text-white">you</b> play.
           </p>
+          {info?.demo ? (
+            <div className="space-y-3 max-w-xl">
+              <div className="flex flex-wrap gap-2">
+                {info.players.filter((p) => p.username !== "sample_player").map((p) => (
+                  <Link key={p.username} href={`/player/${encodeURIComponent(p.username)}`} className="btn-primary px-5 py-2.5">
+                    Explore {accountOf(p.username)}&apos;s blindspots →
+                  </Link>
+                ))}
+                <button onClick={sample} disabled={busy} className="px-4 py-2.5 rounded-lg panel hover:border-violet-400/40 transition-colors">Try a key moment</button>
+              </div>
+              <p className="text-sm text-zinc-500">
+                This online demo uses {info.players.filter((p) => p.username !== "sample_player").map((p) => accountOf(p.username)).join(", ") || "a"}&apos;s
+                recent public chess.com games, already reviewed (opponents anonymised). To review your own games,{" "}
+                <a href="https://github.com/DaniyalAA1/blindspot#run-it" className="text-violet-300 hover:text-violet-200 underline underline-offset-4 decoration-violet-500/50">run Blindspot on your machine</a>.
+              </p>
+            </div>
+          ) : (<>
           <form onSubmit={importGames} className="flex gap-2 p-1.5 rounded-xl panel max-w-xl focus-within:ring-2 focus-within:ring-violet-500/50 transition-shadow">
             <div className="flex self-center rounded-lg bg-white/5 p-0.5 text-xs font-semibold" role="radiogroup" aria-label="Site">
               {(["chesscom", "lichess"] as Site[]).map((s) => (
@@ -81,8 +98,9 @@ export default function HomeClient() {
             Imports your full public game history from chess.com or Lichess. Everything stays on your machine in <code className="text-zinc-400">./data</code>.{" "}
             <button onClick={sample} disabled={busy} className="text-violet-300 hover:text-violet-200 underline underline-offset-4 decoration-violet-500/50">Try a sample Vienna game →</button>
           </p>
+          </>)}
 
-          {!!info?.players.filter((p) => p.username !== "sample_player").length && (
+          {!info?.demo && !!info?.players.filter((p) => p.username !== "sample_player").length && (
             <div className="space-y-2.5">
               <h2 className="text-xs uppercase tracking-[0.14em] text-zinc-500">Continue</h2>
               <div className="flex flex-wrap gap-2">

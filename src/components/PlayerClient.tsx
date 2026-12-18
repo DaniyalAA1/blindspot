@@ -1,4 +1,5 @@
 "use client";
+import { DEMO } from "@/lib/demo";
 import Link from "next/link";
 import { accountOf, siteOf, SITE_NAME } from "@/lib/players";
 import { useEffect, useState } from "react";
@@ -92,7 +93,7 @@ export default function PlayerClient({ username }: { username: string }) {
   };
 
   const openings = profile?.openings ?? [];
-  const shown = games.filter((g) => (!opening || g.opening === opening || g.opening.startsWith(opening + " ")) && (!timeClass || g.timeClass === timeClass));
+  const shown = games.filter((g) => (!DEMO || g.analyzed) && (!opening || g.opening === opening || g.opening.startsWith(opening + " ")) && (!timeClass || g.timeClass === timeClass));
   const tags = Object.entries(profile?.mistakeTags ?? {}).sort((a, b) => b[1] - a[1]);
   const maxTag = tags[0]?.[1] ?? 1;
 
@@ -117,7 +118,7 @@ export default function PlayerClient({ username }: { username: string }) {
           <Link href={`/progress/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">📈 Progress</Link>
           <Link href={`/clock/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">⏱ Clock lab</Link>
           <Link href={`/openings/${username}`} className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 border border-white/10 hover:bg-white/10 hover:border-violet-400/40 transition-colors">♘ Opening lab</Link>
-          {username !== "sample_player" && (
+          {!DEMO && username !== "sample_player" && (
             <button onClick={refresh} className="btn-primary px-4 py-2 text-sm">↻ Sync from {SITE_NAME[siteOf(username)]}</button>
           )}
         </div>
@@ -168,12 +169,12 @@ export default function PlayerClient({ username }: { username: string }) {
                 </li>
               ))}
             </ul>
-            {games.some((g) => !g.analyzed && g.userColor) && (
+            {!DEMO && games.some((g) => !g.analyzed && g.userColor) && (
               <button disabled={!!batch} onClick={() => analyzeRecent(10)} className="mt-4 text-xs px-3 py-1.5 rounded-lg bg-violet-500/15 text-violet-200 border border-violet-400/30 hover:bg-violet-500/25 disabled:opacity-50 transition-colors">
                 {batch ? `Analyzing ${batch.done}/${batch.total}…` : "Analyze my 10 most recent unreviewed games"}
               </button>
             )}
-            {username !== "sample_player" && <HistoryReview username={username} onFinished={load} />}
+            {!DEMO && username !== "sample_player" && <HistoryReview username={username} onFinished={load} />}
           </Card>
           <Card title="Openings" className="md:col-span-3">
             <div className="overflow-x-auto -mx-1 px-1">

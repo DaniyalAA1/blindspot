@@ -1,3 +1,4 @@
+import { DEMO } from "@/lib/demo";
 import { findChances, MISSED_PUNISH_TAG } from "@/lib/chances";
 import { explain, aiStatus } from "@/lib/explain";
 import { moveFacts } from "@/lib/facts";
@@ -36,7 +37,8 @@ export async function POST(req: Request) {
   const lines = facts.lines.map((l) => ({ label: l.label, san: l.sanLine, uci: l.uciLine, evalCp: l.evalCp, mate: l.mate, notes: l.notes }));
 
   if (useAI) {
-    for (const provider of aiStatus().providers) {
+    // The demo calls no AI but serves explanations an AI wrote when the demo data was built.
+    for (const provider of DEMO ? (["gemini", "ollama", "claude"] as const) : aiStatus().providers) {
       const cached = await loadExplanation(username, id, ply, provider);
       if (cached) return Response.json({ explanation: cached, lines, aiError: null });
     }

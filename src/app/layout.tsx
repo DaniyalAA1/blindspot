@@ -1,3 +1,4 @@
+import { DEMO } from "@/lib/demo";
 import type { Metadata } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import SiteHeader, { boardThemeScript } from "@/components/SiteHeader";
@@ -36,6 +37,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col text-zinc-100">
         <div className="backdrop" aria-hidden />
         <SiteHeader />
+        {DEMO && (
+          <p className="w-full text-center text-xs text-zinc-400 bg-violet-500/10 border-b border-violet-400/20 px-4 py-1.5">
+            Online demo: pre-analysed public games, read-only. Moves you try are still judged live by Stockfish.{" "}
+            <a href="https://github.com/DaniyalAA1/blindspot" className="text-violet-300 hover:text-violet-200 underline underline-offset-2">Run it on your own games →</a>
+          </p>
+        )}
         {children}
       </body>
     </html>

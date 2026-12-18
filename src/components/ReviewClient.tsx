@@ -438,7 +438,7 @@ export default function ReviewClient({ username, id }: { username: string; id: s
           <div className="flex items-center gap-3">
             <button onClick={() => { const m = !muted; setMuted(m); setMutedState(m); if (!m) playSound("move"); }}
               className="w-8 h-8 grid place-items-center rounded-full hover:bg-white/10 transition-colors" title={muted ? "Sound off" : "Sound on"}>{muted ? "🔇" : "🔊"}</button>
-            <a href={game.url} target="_blank" rel="noreferrer" className="text-zinc-500 hover:text-zinc-300">{game.source === "lichess" ? "lichess" : "chess.com"} ↗</a>
+            {game.url && <a href={game.url} target="_blank" rel="noreferrer" className="text-zinc-500 hover:text-zinc-300">{game.source === "lichess" ? "lichess" : "chess.com"} ↗</a>}
           </div>
         </div>
 

@@ -1,11 +1,21 @@
 // Local JSON storage under ./data (git-ignored). Simple on purpose: one player,
 // a few thousand games. Swap for SQLite/Postgres when Blindspot goes multi-user.
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { DEMO } from "./demo";
 import { openingFromEcoUrl, parseHeaders } from "./pgn";
 import type { Explanation, Game, GameAnalysis, PlayerProfile, PositionEval } from "./types";
 
-const ROOT = path.join(process.cwd(), "data");
+// NEXT_PUBLIC_BLINDSPOT_DEMO=1 serves the bundled, pre-analysed demo-data/ folder read-only (the public demo).
+// BLINDSPOT_DATA_DIR points storage elsewhere (scripts/build-demo.mts writes demo-data/ with it).
+const ROOT = process.env.BLINDSPOT_DATA_DIR
+  ? path.resolve(process.env.BLINDSPOT_DATA_DIR)
+  : path.join(process.cwd(), DEMO ? "demo-data" : "data");
+// In the demo the bundled files are never changed: saves (puzzle progress, caches) go to a temp
+// overlay that is read first. It is per server instance and is lost on restart, which is fine for a demo.
+const OVERLAY = DEMO ? path.join(os.tmpdir(), "blindspot-demo") : null;
+const overlayOf = (file: string) => path.join(OVERLAY!, path.relative(ROOT, file));
 
 // Folder name for a player key: chess.com "name" or Lichess "name@lichess" (players.ts). The suffix is
 // kept as-is so a Lichess account can never share a folder with a chess.com one.
@@ -20,6 +30,11 @@ export function safe(name: string): string {
 const userDir = (u: string) => path.join(ROOT, safe(u));
 
 async function readJson<T>(file: string): Promise<T | null> {
+  if (OVERLAY) {
+    try {
+      return JSON.parse(await fs.readFile(overlayOf(file), "utf8")) as T;
+    } catch { /* not saved in this instance: read the bundled file */ }
+  }
   try {
     return JSON.parse(await fs.readFile(file, "utf8")) as T;
   } catch (e) {
@@ -29,6 +44,7 @@ async function readJson<T>(file: string): Promise<T | null> {
 }
 
 async function writeJson(file: string, data: unknown): Promise<void> {
+  if (OVERLAY) file = overlayOf(file);
   await fs.mkdir(path.dirname(file), { recursive: true });
   // A unique temp name: two jobs saving the same file at once must not rename each other's temp file.
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;

@@ -1,3 +1,4 @@
+import { demoBlocked } from "@/lib/demo";
 import { after } from "next/server";
 import { fetchGames } from "@/lib/chesscom";
 import { fetchLichessGames } from "@/lib/lichess";
@@ -9,6 +10,8 @@ import { loadGames, saveGames } from "@/lib/store";
 
 // Import (or refresh) a player's full history from chess.com, or from Lichess for "<name>@lichess".
 export async function POST(req: Request) {
+  const blocked = demoBlocked();
+  if (blocked) return blocked;
   const body = await req.json().catch(() => ({}));
   const username = cleanUsername(body.username);
   if (!username) return bad("Enter a valid username");

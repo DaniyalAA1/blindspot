@@ -1,3 +1,4 @@
+import { DEMO, DEMO_MESSAGE } from "@/lib/demo";
 import { bad, cleanUsername, ndjsonStream } from "@/lib/http";
 import { leakHistory, leakTrends, OPENING_REPORT_VERSION, type OpeningReport } from "@/lib/openings";
 import { scanOpening } from "@/lib/openingScan";
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
     if (cached && !body.force && cached.version === OPENING_REPORT_VERSION && cached.games === stat.games) {
       return send({ type: "done", report: await withHistory(username, cached) });
     }
+    if (DEMO) return send({ type: "error", message: DEMO_MESSAGE }); // only the bundled reports in the demo
     const report = await scanOpening(username, color, family, (done, total) => send({ type: "progress", done, total }));
     // Keep the coach's notes across rescans when the typical position did not change.
     if (cached?.ideas?.coach && report.ideas && cached.ideas.fen === report.ideas.fen) report.ideas.coach = cached.ideas.coach;

@@ -1,4 +1,5 @@
 "use client";
+import { DEMO } from "@/lib/demo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { REFRESHED } from "./RefreshBanner";
@@ -79,7 +80,7 @@ export default function ClockLab({ username }: { username: string }) {
             attacking, defending and quiet, and has Stockfish check whether the extra time found the right move. A sample of your
             normal-speed moves is checked too, so you can compare.
           </p>
-          <button onClick={() => scan(200)} className="btn-primary px-5 py-2">Analyze my last 200 games</button>
+          {!DEMO && <button onClick={() => scan(200)} className="btn-primary px-5 py-2">Analyze my last 200 games</button>}
           <p className="text-xs text-zinc-500">About a minute or two the first time; cached after that.</p>
         </section>
       )}
@@ -185,8 +186,10 @@ export default function ClockLab({ username }: { username: string }) {
 
           <p className="text-xs text-zinc-500">
             {report.gamesScanned} recent games judged at depth {report.depth} · {new Date(report.createdAt).toLocaleString()} ·{" "}
+            {!DEMO && <>
             <button onClick={() => scan(200)} disabled={!!progress} className="underline hover:text-zinc-300">rescan</button>{" · "}
             <button onClick={() => scan(500)} disabled={!!progress} className="underline hover:text-zinc-300">scan 500 games</button>
+            </>}
           </p>
         </>
       )}

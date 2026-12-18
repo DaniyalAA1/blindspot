@@ -1,3 +1,4 @@
+import { DEMO, demoBlocked } from "@/lib/demo";
 import { after, type NextRequest } from "next/server";
 import { backfillStatus, pauseBackfill, startBackfill } from "@/lib/backfill";
 import { bad, cleanUsername } from "@/lib/http";
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest) {
   const username = cleanUsername(req.nextUrl.searchParams.get("username"));
   if (!username) return bad("Missing username");
   const status = await backfillStatus(username);
-  if (status.state === "interrupted") {
+  if (status.state === "interrupted" && !DEMO) {
     after(() => startBackfill(username));
     return Response.json({ ...status, state: "running" });
   }
@@ -17,6 +18,8 @@ export async function GET(req: NextRequest) {
 
 // { username, action: "start" | "pause" }. Start also resumes; pause stops after the current game.
 export async function POST(req: Request) {
+  const blocked = demoBlocked();
+  if (blocked) return blocked;
   const body = await req.json().catch(() => ({}));
   const username = cleanUsername(body.username);
   if (!username) return bad("Missing username");

@@ -109,6 +109,16 @@ moves come from Stockfish, facts from code, and every move it mentions is checke
 
 - `npx tsx scripts/smoke.mts`: analyze the sample game in the terminal and print facts
 - `npx tsx scripts/explain-smoke.mts`: print an explanation for one moment
+- `BLINDSPOT_DATA_DIR=demo-data npx tsx scripts/build-demo.mts [player] [games] [reviews]`: build the online
+  demo's data from a player's recent public chess.com games (opponents anonymised; resumable)
+
+## Online demo
+
+`NEXT_PUBLIC_BLINDSPOT_DEMO=1` runs Blindspot as a read-only demo over the bundled `demo-data/` folder:
+pre-analysed public games, no imports, no bulk analysis and no live AI calls (saved explanations, else the
+rules coach). Stockfish (the 1.8 MB lite build) still judges every move a visitor tries, and their puzzle
+progress is kept in a temp folder. To host it on Vercel, import the repo and set the environment variable
+`NEXT_PUBLIC_BLINDSPOT_DEMO=1`. Local data (`data/`) and the Lc0/Maia engines are never bundled.
 
 ## Analysis details
 
