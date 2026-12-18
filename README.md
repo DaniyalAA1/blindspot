@@ -7,7 +7,9 @@ mistake like a coach would: what your move allowed, why the engine's move is bet
 (including long-term reasons like pawn structure), the idea to remember, and how it
 connects to the mistakes you keep making. It shows all of this on the board.
 
-<!-- Demo GIF goes here: docs/demo.gif (key moment → your try → the punishing reply → the lesson) -->
+![Blindspot review: find the move you missed, then see why, drawn on the board](docs/demo.gif)
+
+*A key moment starts as a puzzle. Find the move, then read why it works: Stockfish picks the moves, code checks the facts, and the AI only explains (labelled in the UI).*
 
 ### What it does for you
 
