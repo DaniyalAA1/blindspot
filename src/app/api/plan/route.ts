@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { DEMO } from "@/lib/demo";
 import { bad, cleanUsername } from "@/lib/http";
 import { leakTrends, type OpeningReport } from "@/lib/openings";
 import { buildLessons } from "@/lib/lessonData";
@@ -22,5 +23,7 @@ export async function GET(req: NextRequest) {
   });
   const top = lessons?.lessons[0];
   const lesson = top ? { concept: top.concept, title: top.info.title, principle: top.info.principle, count: top.count, games: top.games, points: top.points, share: top.share } : null;
-  return Response.json(buildPlan(username, profile, reports, clock?.version === CLOCK_REPORT_VERSION ? clock : null, lesson));
+  const plan = buildPlan(username, profile, reports, clock?.version === CLOCK_REPORT_VERSION ? clock : null, lesson);
+  // The demo can't scan anything, so it doesn't suggest it.
+  return Response.json(DEMO ? plan.filter((i) => i.cta !== "Scan it") : plan);
 }

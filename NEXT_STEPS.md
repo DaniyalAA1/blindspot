@@ -217,14 +217,13 @@
 
 ## Suggested next steps (in order)
 
-**In progress: online demo** (branch `demo-mode`, code committed). To finish:
-1. Resume the demo data build (skips games already reviewed; 22/150 done, ~20 s per game):
-   `BLINDSPOT_DATA_DIR=demo-data npx tsx scripts/build-demo.mts hikaru 500 150`
-2. Check it: `NEXT_PUBLIC_BLINDSPOT_DEMO=1 npx next build && NEXT_PUBLIC_BLINDSPOT_DEMO=1 npx next start -p 3001`.
-3. Optionally save Gemini explanations for the top moments so the demo shows AI-written lessons.
-4. Commit `demo-data/`, fast-forward `main`, push.
-5. Vercel: import the repo, set `NEXT_PUBLIC_BLINDSPOT_DEMO=1`, deploy; add the link to the README and resume.
-
+**In progress: online demo** (branch `demo-mode`). `demo-data/` is built (500 games, 60 reviewed, 10 openings, clock
+lab) and the demo build was checked locally. To finish:
+1. Commit `demo-data/`, fast-forward `main`, push.
+2. Vercel: import the repo, set `NEXT_PUBLIC_BLINDSPOT_DEMO=1`, deploy, and check there that Stockfish judges a tried
+   move (it runs as a child process, untested on Vercel). Then add the link to the README and resume.
+3. Optional: review more games (`BLINDSPOT_DATA_DIR=demo-data npx tsx scripts/build-demo.mts hikaru 500 150`, skips
+   done ones; keep the laptop awake) and save Gemini explanations for the top moments.
 
 0. **Drills, next:** a weekly recap (what improved in last week's three decks); per-motif hints on the board before
    answering (e.g. pulse the loose piece after 20 s); "allowed" decks could ask for the opponent's reply first ("what
