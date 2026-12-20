@@ -219,7 +219,7 @@
 
 **In progress: online demo** (branch `demo-mode`). `demo-data/` is built (500 games, 60 reviewed, 10 openings, clock
 lab) and the demo build was checked locally. To finish:
-1. Commit `demo-data/`, fast-forward `main`, push.
+1. Fast-forward `main` to `demo-mode` and push (`demo-data/` is committed).
 2. Vercel: import the repo, set `NEXT_PUBLIC_BLINDSPOT_DEMO=1`, deploy, and check there that Stockfish judges a tried
    move (it runs as a child process, untested on Vercel). Then add the link to the README and resume.
 3. Optional: review more games (`BLINDSPOT_DATA_DIR=demo-data npx tsx scripts/build-demo.mts hikaru 500 150`, skips
